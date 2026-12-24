@@ -1,6 +1,6 @@
 # jihoop-boot
 
-[English](README.md)
+[사용 설명서](https://jihoop-lang.github.io/jihoop-boot/ko/) · [English](README.md)
 
 시스템 C 컴파일러로 현재 Jihoop 컴파일러 소스를 빌드합니다.
 Jihoop 0.14.1([fa4c61d](https://github.com/jihoop-lang/jihoop/commit/fa4c61d960f30e08a8ef86ef5efe7848b9838105))의

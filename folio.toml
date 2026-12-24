@@ -1,0 +1,4 @@
+title = "jihoop-boot"
+languages = "en ko"
+output = "out/site"
+playground = "off"
