@@ -1,0 +1,24 @@
+fn step(p: *i64) -> i64 {
+    *p += 1
+    return *p
+}
+
+fn pair(x: i64, y: i64) -> i64 { x * 10 + y }
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var n = 0
+    if pair(step(&n), step(&n)) != 12 { return 1 }
+    if n + step(&n) != 5 { return 2 }
+    if false && step(&n) > 0 { return 3 }
+    let v = if true { n } else { step(&n) }
+    if v != 3 || n != 3 { return 4 }
+    n += step(&n)
+    if n != 7 { return 5 }
+    while step(&n) < 10 {}
+    if n != 10 { return 6 }
+    var a = zeroed([2]i64)
+    n = 0
+    a[step(&n)] = step(&n)
+    if a[1] != 2 { return 7 }
+    return 0
+}

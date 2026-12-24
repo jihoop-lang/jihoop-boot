@@ -1,0 +1,89 @@
+# jihoop-boot
+
+[English](README.md)
+
+시스템 C 컴파일러로 현재 Jihoop 컴파일러 소스를 빌드합니다.
+Jihoop 0.14.1([fa4c61d](https://github.com/jihoop-lang/jihoop/commit/fa4c61d960f30e08a8ef86ef5efe7848b9838105))의
+컴파일러 구현에 쓰인 문법을 지원합니다. Jihoo, Jihoop 실행 파일,
+미리 생성한 파서, Git 이력, jbuild 없이 동작합니다.
+
+## 시드 비교하기
+
+x86-64 리눅스에서 C11을 지원하는 GCC 또는 Clang, libc 헤더, POSIX 셸,
+gzip과 일반적인 리눅스 유틸리티를 준비하세요. 이 저장소 옆에 시드와 같은
+버전의 Jihoop 소스를 두고 이 디렉터리에서 실행합니다.
+
+```sh
+./verify
+CC=clang ./verify ../jihoop
+```
+
+두 번째 명령은 Clang으로 검사를 반복합니다. `CC`에는 실행 파일 하나를
+지정하세요. [검증 스크립트](verify)는 컴파일러, 라이브러리, 증명 소스
+디렉터리만 전용 임시 디렉터리에 복사합니다. 일치한 실행 파일의 해시를
+출력하고 오류가 생기면 0이 아닌 상태로 종료합니다. 시드를 만든 뒤
+컴파일러 소스가 바뀌었다면 정상적인 변경으로도 결과가 달라질 수 있습니다.
+
+컴파일러 전용 릴리스를 검증할 때는 해당 소스와 `jihoop-x86_64-linux.gz`,
+`jihoop-aarch64-linux.gz`, `jihoop.wasm`이 있는 디렉터리를 함께 지정하세요.
+리눅스 파일은 압축을 풀어 gzip 메타데이터를 제외하고 실행 파일 세 개의
+바이트를 비교합니다.
+
+```sh
+./verify ../jihoop /path/to/release
+```
+
+## 시드 없이 빌드하기
+
+중간 C 코드와 새 컴파일러를 보관하려면 이 디렉터리에서 실행하세요.
+
+```sh
+mkdir -p out
+cc -std=c11 -O2 src/*.c -o out/jihoop-boot
+out/jihoop-boot ../jihoop/compiler/main.jhp > out/compiler.c
+cc -std=c11 -O0 -fno-strict-aliasing -Isrc out/compiler.c -o out/stage0
+(cd ../jihoop && ../jihoop-boot/out/stage0 build --offline -O3 --target x86_64 compiler/main.jhp -o ../jihoop-boot/out/jihoop)
+out/jihoop --version
+```
+
+변환기의 두 번째 인자로 새 출력 파일을 지정해도 됩니다. 변환 실패 시
+중간 결과는 폐기하세요. 생성한 C 코드는 리눅스 시스템 호출과 나눗셈
+예외 처리에 [runtime.h](src/runtime.h)를 사용합니다. 최종 컴파일러는
+Jihoop 자체 코드 생성기와 시작 코드를 사용합니다.
+
+## 검증 범위
+
+자체 호스팅 릴리스에 [다종 이중 컴파일](https://dwheeler.com/trusting-trust/)을
+적용합니다. 먼저 검토한 컴파일러 소스를 C로 변환해 호스트 도구로 빌드합니다.
+그 실행 파일로 같은 Jihoop 소스를 릴리스와 같은 타깃과 옵션으로 컴파일합니다.
+이 두 번째 결과를 검증 대상과 비교합니다. 검증 대상이나 이전 버전의
+바이너리는 실행하지 않습니다.
+
+일치하면 바이너리에만 전파된 변조가 없다는 근거가 됩니다. 소스가 의도한
+컴파일러를 구현하고, 독립 변환기가 이 빌드에 필요한 동작을 보존하며,
+호스트 도구와 비교 과정을 신뢰할 수 있다는 전제가 있습니다. 양쪽 소스를
+검토하고 낯선 코드는 격리된 호스트에서 검사하세요. 임시 디렉터리에는
+샌드박스 기능이 없습니다. 소스 자체의 안전성이나 호스트 무결성은 별도로
+확인해야 합니다.
+
+## 지원 범위와 테스트
+
+[lex.c](src/lex.c)가 소스를 토큰으로 나눕니다. [main.c](src/main.c)는
+로컬 모듈과 포함 파일을 읽고 선언, 레코드 배치, 타입 매개변수가 하나인
+할당 함수의 특수화를 처리합니다. [expr.c](src/expr.c)와 [body.c](src/body.c)는
+인수의 왼쪽부터 평가, 고정 배열, 콜백, 데이터가 없는 합 타입의 패턴 매칭 등
+표현식과 문장을 변환합니다. 호스트의 64비트 포인터, 2의 보수 정수와
+부호 있는 산술 오른쪽 시프트를 사용합니다. 타입이 올바르고 진입점이
+`main(argc: i64, argv: **u8) -> i64`인 컴파일러 소스를 전제로 합니다.
+일반 타입 검사와 배열 범위 검사는 생략합니다. 순수한 `comptime` 호출은
+실행 시 평가하며 내장 시작 코드 문자열의 어셈블리는 그대로 보존합니다.
+지원하지 않는 입력은 변환에 실패하거나 잘못된 C 코드를 만들 수 있습니다.
+
+jbuild가 있으면 다음 테스트를 실행할 수 있습니다. 통합 테스트에는 이웃
+저장소의 소스와 시드가 필요합니다. 검증할 컴파일러로 jbuild를 만들었어도
+독립 검증은 위의 셸 명령으로 직접 수행할 수 있습니다.
+
+```sh
+jbuild test unit errors
+jbuild test integration/compiler integration/mismatch integration/wasm
+```

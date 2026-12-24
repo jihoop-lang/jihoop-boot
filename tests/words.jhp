@@ -1,0 +1,14 @@
+fn main(argc: i64, argv: **u8) -> i64 {
+    let x: u8 = 255
+    let y: i64 = x + 1
+    if y != 0 { return 1 }
+    var high = 0x7fff_ffff_ffff_ffff
+    high += 1
+    if high >= 0 || high * 2 != 0 { return 2 }
+    if (high >> 127) != -1 || (1 << 65) != 2 { return 3 }
+    if (high as u64 >> 63) != 1 { return 4 }
+    if -17 / 5 != -3 || -17 % 5 != -2 { return 5 }
+    let s = "a\x00b\n"
+    if s[1] != 0 || s[2] != 'b' || s[3] != 10 { return 6 }
+    return 0
+}

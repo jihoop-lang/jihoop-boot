@@ -1,0 +1,41 @@
+#!/bin/sh
+# Rebuild from source with a system C compiler. Never execute the candidates.
+set -eu
+if [ "$#" -gt 2 ]; then
+    echo "usage: $0 [JIHOOP_SOURCE [RELEASE_DIRECTORY]]" >&2
+    exit 2
+fi
+here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+source_dir=$(CDPATH='' cd "${1:-"$here/../jihoop"}" && pwd)
+candidates=$(CDPATH='' cd "${2:-"$source_dir/bootstrap"}" && pwd)
+cc=${CC:-cc}
+umask 077
+work=$(mktemp -d "${TMPDIR:-/tmp}/jihoop-boot.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+work=$(CDPATH='' cd "$work" && pwd)
+
+# Give both compilation steps the same snapshot, without the seed directory.
+cp -R "$source_dir/compiler" "$source_dir/lib" "$source_dir/proof" "$work/"
+"$cc" -std=c11 -O2 -Wall -Wextra "$here"/src/*.c -o "$work/boot"
+"$work/boot" "$work/compiler/main.jhp" > "$work/compiler.c"
+"$cc" -std=c11 -O0 -fno-strict-aliasing -Werror=return-type -I"$here/src" \
+    "$work/compiler.c" -o "$work/stage0"
+
+targets="x86_64 aarch64"
+if [ "$#" -eq 2 ]; then targets="$targets wasm32"; fi
+for target in $targets; do
+    (cd "$work" && ./stage0 build --offline -O3 --target "$target" compiler/main.jhp -o rebuilt)
+    if [ "$target" = wasm32 ]; then
+        candidate="$candidates/jihoop.wasm"
+    else
+        candidate="$work/candidate"
+        gzip -dc "$candidates/jihoop-$target-linux.gz" > "$candidate"
+    fi
+    if ! cmp "$work/rebuilt" "$candidate"; then
+        echo "$target compiler differs from independent build" >&2
+        exit 1
+    fi
+    digest=$(sha256sum < "$work/rebuilt")
+    echo "$target matches ${digest%% *}"
+done
