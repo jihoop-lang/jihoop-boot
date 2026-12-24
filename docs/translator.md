@@ -11,6 +11,12 @@ It omits general type checking and bounds checks. It evaluates pure
 `comptime` calls at runtime. Assembly in the compiler's embedded startup
 strings stays literal. Unsupported input may fail or produce incorrect C.
 
+The compiler imports path helpers with local names. In
+`import "arena.jhp" { join as concat }`, only `concat` is added to the
+importing scope. The original `join` must be public. For a process argument
+array like `var args = ["rm", "--", null]`, the first value determines the element
+type, so `&args[0]` still has type `**u8` when the last entry is null.
+
 ## Check the translator
 
 With jbuild available, run the focused checks below. The integration group

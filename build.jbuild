@@ -19,6 +19,8 @@ group unit "Translate and execute the compiler subset" {
     case order "Preserve effects across arguments, branches and loops" "tests/order.jhp" stdout "" stderr ""
     case words "Wrap integers, mask shifts and decode byte escapes" "tests/words.jhp" stdout "" stderr ""
     case modules "Resolve shared imports, records, callbacks and type arguments" "tests/modules.jhp" stdout "" stderr ""
+    case aliases "Rename selected imports while keeping local names available" "tests/aliases.jhp" stdout "" stderr ""
+    case argv "Keep the string pointer type of a null-terminated argument array" "tests/argv.jhp" stdout "" stderr ""
 }
 
 group errors "Invalid source and output diagnostics" {
@@ -26,6 +28,11 @@ group errors "Invalid source and output diagnostics" {
     test unknown "Reject an unresolved name with its source location" {
         write "${tmp}/bad.jhp" "fn main(argc: i64, argv: **u8) -> i64 { missing() }"
         run "${tmp}/bad.jhp" status 1 diagnostic "bad.jhp:1: unknown name missing"
+    }
+    test private-alias "Reject a private name even when imported under a new name" {
+        write "${tmp}/library.jhp" "fn hidden() -> i64 { 1 }"
+        write "${tmp}/bad.jhp" `import "library.jhp" { hidden as value }`
+        run "${tmp}/bad.jhp" status 1 diagnostic "bad.jhp:1: invalid import"
     }
     test incomplete "Reject a truncated declaration" {
         write "${tmp}/short.jhp" "fn main"

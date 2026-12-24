@@ -57,7 +57,8 @@ static void local(void) {
         do {
             Expr item = expression(1);
             if (item.effect) fail(prev, "effectful array literal");
-            array->element = item.type;
+            // The first item fixes the element type, even with a final null.
+            if (!array->element) array->element = item.type;
             items = fmt("%s%s,", items, item.code);
         } while (eat(","));
         need("]");

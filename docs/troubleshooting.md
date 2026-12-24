@@ -2,7 +2,7 @@
 
 ## Executable bytes differ
 
-Keep the candidate unchanged. Check that the compiler sources correspond to the exact release and inspect local edits. The translator targets Jihoop 0.14.1 at `fa4c61d`. Treat any mismatch as a failed verification.
+Keep the candidate unchanged. Check that the compiler sources correspond to the exact release and inspect local edits. Treat any mismatch as a failed verification.
 
 ## Release files cannot be found
 

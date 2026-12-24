@@ -98,12 +98,13 @@ static void append(Decl *d) {
 
 static Module *load(char *path);
 
-static void expose(Binding *b, bool pub) {
+static Binding *expose(Binding *b, bool pub) {
     if (!b || !b->exported) fail(prev, "invalid import");
     Binding *entry = bind(&mod->names, b->name, b->type, b->code);
     entry->is_type = b->is_type;
     entry->generic = b->generic;
     entry->exported = pub;
+    return entry;
 }
 
 static void scan(char *path, int depth) {
@@ -129,7 +130,8 @@ static void scan(char *path, int depth) {
             } else {
                 need("{");
                 while (!eat("}")) {
-                    expose(find(m->names, identifier()), pub);
+                    Binding *entry = expose(find(m->names, identifier()), pub);
+                    if (eat("as")) entry->name = identifier();
                     if (!eat(",")) { need("}"); break; }
                 }
             }

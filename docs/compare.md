@@ -1,6 +1,6 @@
 # Compare seeds and release files
 
-The translator targets [Jihoop 0.14.1](https://github.com/jihoop-lang/jihoop/commit/fa4c61d960f30e08a8ef86ef5efe7848b9838105). Check the source revision first.
+Check that the source revision matches the compiler files and fits the [translator's supported subset](translator.md).
 
 ## Choose a toolchain and inputs
 

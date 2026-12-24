@@ -1,0 +1,10 @@
+import "items.jhp" { double as twice, Item, first as load }
+
+fn double(x: i64) -> i64 { x + 1 }
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var item = zeroed(Item)
+    item.data[0] = twice(double(20))
+    if load(i64, &item.data[0]) != 42 { return 1 }
+    return 0
+}

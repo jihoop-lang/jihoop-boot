@@ -3,8 +3,9 @@
 [Manual](https://jihoop-lang.github.io/jihoop-boot/) · [한국어](README.ko.md)
 
 Build the Jihoop compiler from its current source using a system C compiler.
-The translator implements the subset used by Jihoop 0.14.1
-([fa4c61d](https://github.com/jihoop-lang/jihoop/commit/fa4c61d960f30e08a8ef86ef5efe7848b9838105)).
+The translator covers the subset used by [Jihoop 0.16.0](https://github.com/jihoop-lang/jihoop/commit/b6fe6cd07626e579a24c594bb8b8083e6f2d340d),
+including the [renamed imports and argument arrays](docs/translator.md)
+in the portable path and process libraries.
 It needs no Jihoo, Jihoop binary, generated parser, Git history or jbuild.
 
 ## Compare the seeds

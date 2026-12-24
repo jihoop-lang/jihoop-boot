@@ -3,8 +3,9 @@
 [사용 설명서](https://jihoop-lang.github.io/jihoop-boot/ko/) · [English](README.md)
 
 시스템 C 컴파일러로 현재 Jihoop 컴파일러 소스를 빌드합니다.
-Jihoop 0.14.1([fa4c61d](https://github.com/jihoop-lang/jihoop/commit/fa4c61d960f30e08a8ef86ef5efe7848b9838105))의
-컴파일러 구현에 쓰인 문법을 지원합니다. Jihoo, Jihoop 실행 파일,
+[Jihoop 0.16.0](https://github.com/jihoop-lang/jihoop/commit/b6fe6cd07626e579a24c594bb8b8083e6f2d340d)의
+컴파일러 구현에 쓰인 문법과 공통 경로 및 프로세스 라이브러리에서 쓰는
+[가져오기 별칭과 인수 배열](docs/ko/translator.md)을 지원합니다. Jihoo, Jihoop 실행 파일,
 미리 생성한 파서, Git 이력, jbuild 없이 동작합니다.
 
 ## 시드 비교하기
