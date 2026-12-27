@@ -39,10 +39,11 @@ an explicit result type when the function returns a value.
 
 ## Check the translator
 
-For development, use a Jihoop compiler with native tasks. The source check
-translates the compiler in `../jihoop` or `JIHOOP_SOURCE` and checks the
-result with the C compiler. The other integration checks need a sibling
-checkout with matching seeds. Run `./verify` directly for independent verification.
+For development tests, use [Jihoop 0.20.0](https://jihoop-lang.github.io/jihoop/#install)
+or later. The `integration/source` test translates the compiler in
+`../jihoop` or `JIHOOP_SOURCE` and checks the result with the C compiler.
+The other integration checks need a sibling checkout with matching seeds.
+Run `./verify` directly for independent verification.
 
 ```sh
 jihoop build

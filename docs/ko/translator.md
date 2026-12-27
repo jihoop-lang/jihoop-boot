@@ -38,7 +38,7 @@ jihoop-boot 0.1.1은 컴파일러와 컴파일러가 가져오는 모듈에 쓰�
 
 ## 변환기 검사
 
-개발할 때는 작업 실행을 지원하는 Jihoop으로 다음 테스트를 실행합니다.
+개발용 테스트에는 [Jihoop 0.20.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 사용하세요.
 `integration/source`는 `../jihoop` 또는 `JIHOOP_SOURCE`에 있는 컴파일러
 소스를 변환하고 C 컴파일러로 검사합니다. 나머지 통합 테스트에는 소스와
 시드가 일치하는 이웃 저장소가 필요합니다. 독립 검증은 `./verify`로 직접 수행합니다.

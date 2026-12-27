@@ -82,10 +82,11 @@ It omits general type checking and bounds checks. It evaluates pure
 `comptime` calls at runtime. Assembly in the compiler's embedded startup
 strings stays literal. Unsupported input may fail or produce incorrect C.
 
-For development, use a Jihoop compiler with native tasks. The source check
-translates the compiler in `../jihoop` or `JIHOOP_SOURCE` and checks the
-result with the C compiler. The other integration checks need a sibling
-checkout with matching seeds. Run `./verify` directly for independent verification.
+For development tests, use [Jihoop 0.20.0](https://jihoop-lang.github.io/jihoop/#install)
+or later. The `integration/source` test translates the compiler in
+`../jihoop` or `JIHOOP_SOURCE` and checks the result with the C compiler.
+The other integration checks need a sibling checkout with matching seeds.
+Run `./verify` directly for independent verification.
 
 ```sh
 jihoop build
