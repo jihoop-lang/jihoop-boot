@@ -1,0 +1,28 @@
+import "input.jhp" as input
+import "input.jhp" { Option, Some, None }
+
+fn value_or(comptime T: type, x: Option(T), fallback: T) -> T {
+    match x {
+        Some(value) => value
+        None => fallback
+    }
+}
+
+fn read(i: *i64) -> i64 {
+    match input.read(i) {
+        input.Ok(n) => n
+        input.Err(e) => match e {
+            input.End => 0
+            input.Failed(n) => { n + 1 }
+            _ => -1
+        }
+    }
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var i = 0
+    if read(&i) != 0 || read(&i) != -1 || read(&i) != 43 || read(&i) != 4 { return 1 }
+    if value_or(input.lookup(0), 5) != 5 { return 2 }
+    if value_or(input.lookup(42), 5) != 42 { return 3 }
+    return 0
+}

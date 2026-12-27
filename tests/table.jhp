@@ -1,0 +1,43 @@
+// The proof checker uses a one-parameter table whose slots hold typed pointers.
+struct Slot(T) { item: *T }
+struct Cache(T) { slot: *Slot(T) }
+
+fn store(comptime T: type, cache: *Cache(T), p: *T) {
+    cache.slot.item = p
+}
+
+// The compiler's integer-pattern table uses two independent types.
+struct Entry(K, V) { key: K, value: V }
+struct Table(K, V) { data: *Entry(K, V), same: fn(K, K) -> bool }
+
+fn put(comptime K: type, comptime V: type, table: *Table(K, V), key: K, value: V) {
+    *table.data = Entry(K, V) { key: key, value: value }
+}
+
+fn get(comptime K: type, comptime V: type, table: *Table(K, V), key: K, fallback: V) -> V {
+    if table.same(key, table.data.key) { return table.data.value }
+    fallback
+}
+
+fn same(a: i64, b: i64) -> bool { a == b }
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var slot = zeroed(Slot(i64))
+    var cache = Cache(i64) { slot: &slot }
+    var answer = 42
+    store(i64, &cache, &answer)
+    if *slot.item != 42 { return 1 }
+    var entry = zeroed(Entry(i64, bool))
+    var a = zeroed(Table(i64, bool))
+    a.data = &entry
+    a.same = same
+    put(&a, 3, true)
+    if !get(&a, 3, false) || get(&a, 0, false) { return 2 }
+    var other = zeroed(Entry(i64, *i64))
+    var b = zeroed(Table(i64, *i64))
+    b.data = &other
+    b.same = same
+    put(i64, *i64, &b, 4, &answer)
+    if *get(&b, 4, null) != 42 { return 3 }
+    return 0
+}

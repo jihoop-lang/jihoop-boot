@@ -1,0 +1,16 @@
+pub type Problem = End | Empty | Failed(i64)
+pub type Result(T, E) = Ok(T) | Err(E)
+pub type Option(T) = None | Some(T)
+
+pub fn read(i: *i64) -> Result(i64, Problem) {
+    *i += 1
+    if *i == 1 { return Err(End) }
+    if *i == 2 { return Err(Empty) }
+    if *i == 3 { return Err(Failed(42)) }
+    Ok(*i)
+}
+
+pub fn lookup(n: i64) -> Option(i64) {
+    if n == 0 { return None }
+    Some(n)
+}

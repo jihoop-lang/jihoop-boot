@@ -2,6 +2,7 @@
 #include "boot.h"
 
 Module *mod;
+FILE *bodies;
 Binding *locals;
 Type *word, *byte, *boolean, *nothing, *natural, *nil;
 static Module *modules;
@@ -60,10 +61,30 @@ Type *pointer(Type *base) {
     return base->ptr;
 }
 
-static void layout(Decl *d);
+// Read-only and writable slices have the same two-word representation.
+Type *slice(Type *item) {
+    if (!item->slice) {
+        Type *t = item->slice = type(fmt("Slice%d", ++serial));
+        t->item = item;
+        bind(&t->fields, "len", word, "len");
+        printf("typedef struct { %s *data; int64_t len; } %s;\n", item->c, t->c);
+    }
+    return item->slice;
+}
+
+Binding *applied(Binding *b) {
+    if (!b->generic) return b;
+    need("(");
+    Type *a = parse_type(), *second = NULL;
+    if (b->generic->param2) { need(","); second = parse_type(); }
+    need(")");
+    return specialize(b->generic, a, second);
+}
 
 Type *parse_type(void) {
     if (eat("[")) {
+        if (eat("var")) { need("]"); return slice(parse_type()); }
+        if (eat("]")) return slice(parse_type());
         char *n = expression(1).code;
         need("]");
         Type *a = type(fmt("Array%d", ++serial));
@@ -88,7 +109,7 @@ Type *parse_type(void) {
     }
     Binding *b = resolve();
     if (!b->is_type) fail(prev, "expected type, got %s", b->name);
-    return b->type;
+    return applied(b)->type;
 }
 
 static void append(Decl *d) {
@@ -102,6 +123,7 @@ static Binding *expose(Binding *b, bool pub) {
     if (!b || !b->exported) fail(prev, "invalid import");
     Binding *entry = bind(&mod->names, b->name, b->type, b->code);
     entry->is_type = b->is_type;
+    entry->variant = b->variant;
     entry->generic = b->generic;
     entry->exported = pub;
     return entry;
@@ -147,31 +169,51 @@ static void scan(char *path, int depth) {
         b->exported = pub;
         d->start = tok;
         append(d);
-        if (eq(kind, "const") || eq(kind, "type")) {
+        if (eq(kind, "const")) {
             b->type = word;
-            if (eq(kind, "type")) {
-                b->is_type = true;
-                b->type = type("int64_t");
-                b->type->sum = true;
-                need("=");
-                int index = 0;
-                do {
-                    char *tag = identifier();
-                    bind(&b->type->fields, tag, b->type, fmt("%d", index++));
-                } while (eat("|"));
-            } else {
-                while (tok->next && same_line()) take();
-            }
+            while (tok->next && same_line()) take();
             continue;
         }
-        if (eq(kind, "struct") || eq(kind, "union")) {
+        if (eq(kind, "struct") || eq(kind, "union") || eq(kind, "type")) {
             b->is_type = true;
             b->type = type(c);
             b->type->record = d;
-            printf("typedef %s %s %s;\n", kind, c, c);
+            if (eat("(")) {
+                b->generic = d;
+                d->param = identifier();
+                if (eat(",")) d->param2 = identifier();
+                need(")");
+            }
+            if (eq(kind, "type")) {
+                b->type->sum = true;
+                d->body = tok;
+                need("=");
+                do {
+                    Binding *tag = bind(&mod->names, identifier(), b->type, NULL);
+                    tag->variant = true;
+                    tag->exported = pub;
+                    if (eat("(")) {
+                        b->type->payload = true;
+                        identifier(); need(")");
+                    }
+                } while (eat("|"));
+                if (!b->type->payload) b->type->c = "int64_t";
+                else if (!b->generic) printf("typedef struct %s %s;\n", c, c);
+                continue;
+            }
+            if (!b->generic) printf("typedef %s %s %s;\n", kind, c, c);
         } else if (eq(kind, "fn")) {
-            if (!eq(tok->text, "(")) fail(tok, "expected parameter list");
-            if (eq(tok->next->text, "comptime")) b->generic = d;
+            if (!eat("(")) fail(tok, "expected parameter list");
+            if (eat("comptime")) {
+                b->generic = d;
+                d->param = identifier();
+                need(":"); need("type"); need(",");
+                if (eat("comptime")) {
+                    d->param2 = identifier();
+                    need(":"); need("type"); need(",");
+                }
+            }
+            d->start = tok;
             b->type = type(NULL);
             while (!eq(tok->text, "{")) take();
         } else fail(site, "unsupported declaration %s", kind);
@@ -202,8 +244,35 @@ static Module *load(char *path) {
     return m;
 }
 
+static void parameters(Decl *d) {
+    locals = NULL;
+    if (d->arg) bind(&locals, d->param, d->arg, d->arg->c)->is_type = true;
+    if (d->arg2) bind(&locals, d->param2, d->arg2, d->arg2->c)->is_type = true;
+}
+
+// Nullary cases use only the tag. The compiler also uses sums with
+// one value per case, such as Result(T, E) and Option(T).
+static void variants(Type *sum) {
+    need("=");
+    int index = 0;
+    char *fields = "";
+    do {
+        char *name = identifier();
+        Type *payload = NULL;
+        if (eat("(")) {
+            payload = parse_type();
+            need(")");
+            layout(payload->record);
+            fields = fmt("%s %s v_%s;", fields, payload->c, name);
+        }
+        bind(&sum->fields, name, payload, fmt("%d", index++));
+    } while (eat("|"));
+    if (sum->payload)
+        printf("struct %s { int64_t tag; union {%s } data; };\n", sum->c, fields);
+}
+
 // Emit by-value dependencies before the record containing them.
-static void layout(Decl *d) {
+void layout(Decl *d) {
     if (!d || d->state == 2) return;
     if (d->state) fail(d->site, "recursive record");
     d->state = 1;
@@ -211,19 +280,25 @@ static void layout(Decl *d) {
     Token *saved = tok, *before = prev;
     mod = d->module;
     tok = d->body;
-    need("{");
-    char *fields = "";
-    while (!eat("}")) {
-        char *name = identifier();
-        need(":");
-        Type *t = parse_type();
-        layout(t->record);
-        fields = fmt("%s %s f_%s;\n", fields, t->c, name);
-        bind(&d->name->type->fields, name, t, fmt("f_%s", name));
-        eat(",");
+    Binding *scope = locals;
+    parameters(d);
+    if (d->name->type->sum) variants(d->name->type);
+    else {
+        need("{");
+        char *fields = "";
+        while (!eat("}")) {
+            char *name = identifier();
+            need(":");
+            Type *t = parse_type();
+            layout(t->record);
+            fields = fmt("%s %s f_%s;\n", fields, t->c, name);
+            bind(&d->name->type->fields, name, t, fmt("f_%s", name));
+            eat(",");
+        }
+        printf("%s %s {\n%s};\n", d->site->text, d->name->code, fields);
     }
-    printf("%s %s {\n%s};\n", d->site->text, d->name->code, fields);
     d->state = 2;
+    locals = scope;
     mod = outer;
     tok = saved;
     prev = before;
@@ -232,13 +307,7 @@ static void layout(Decl *d) {
 static void signature(Decl *d) {
     tok = d->start;
     mod = d->module;
-    locals = NULL;
-    need("(");
-    if (d->arg) {
-        need("comptime");
-        bind(&locals, identifier(), d->arg, d->arg->c)->is_type = true;
-        need(":"); need("type"); need(",");
-    }
+    parameters(d);
     char *params = "";
     while (!eat(")")) {
         char *name = identifier();
@@ -257,29 +326,43 @@ static void signature(Decl *d) {
     if (tok != d->body) fail(tok, "unsupported function signature");
 }
 
-// The arena helpers have one leading comptime type parameter. Instantiate
-// their original bodies on demand. Block-scope prototypes precede each use.
-Binding *specialize(Decl *generic, Type *arg) {
+// Reuse the same instance for each ordered pair of argument types.
+// A record's forward declaration precedes even its pointer dependencies.
+Binding *specialize(Decl *generic, Type *arg, Type *arg2) {
+    if (!arg || (arg2 == NULL) != (generic->param2 == NULL))
+        fail(generic->site, "wrong number of type arguments");
     for (Decl *d = generic->next; d; d = d->next)
-        if (d->body == generic->body && d->arg == arg) return d->name;
+        if (d->body == generic->body && d->arg == arg && d->arg2 == arg2) return d->name;
     Decl *d = NEW(Decl);
     *d = *generic;
     d->next = NULL;
     d->arg = arg;
-    d->name = NEW(Binding);
-    d->name->code = fmt("%s_%d", generic->name->code, ++serial);
-    d->name->type = type(NULL);
-    d->name->generic = d;
+    d->arg2 = arg2;
+    Binding *b = d->name = NEW(Binding);
+    b->name = generic->name->name;
+    b->code = fmt("%s_%d", generic->name->code, ++serial);
     append(d);
-    Token *saved = tok, *before = prev;
-    Module *outer = mod;
-    Binding *scope = locals;
-    signature(d);
-    locals = scope;
-    mod = outer;
-    tok = saved;
-    prev = before;
-    return d->name;
+    if (generic->name->is_type) {
+        b->is_type = true;
+        b->type = type(b->code);
+        b->type->record = d;
+        b->type->sum = generic->name->type->sum;
+        b->type->payload = generic->name->type->payload;
+        printf("typedef struct %s %s;\n", b->code, b->code);
+        layout(d);
+    } else {
+        b->type = type(NULL);
+        Token *saved = tok, *before = prev;
+        Module *outer = mod;
+        Binding *scope = locals;
+        signature(d);
+        printf("%s;\n", d->signature);
+        locals = scope;
+        mod = outer;
+        tok = saved;
+        prev = before;
+    }
+    return b;
 }
 
 int main(int argc, char **argv) {
@@ -316,8 +399,9 @@ int main(int argc, char **argv) {
         }
     }
     for (Decl *d = first; d; d = d->next) {
+        if (d->name->generic || d->arg) continue;
         if (d->name->type->record) layout(d);
-        if (eq(d->site->text, "fn") && !d->name->generic) {
+        if (eq(d->site->text, "fn")) {
             signature(d);
             printf("%s;\n", d->signature);
         }
@@ -333,10 +417,15 @@ int main(int argc, char **argv) {
         fprintf(stderr, "expected main(argc: i64, argv: **u8) -> i64\n");
         return 1;
     }
-    // Specializations discovered while lowering bodies are appended to
-    // the same queue and translated before the host entry point.
+    // New generic types can be discovered inside functions. Keep all
+    // type declarations and prototypes at file scope, before any bodies.
+    char *code;
+    size_t length;
+    bodies = open_memstream(&code, &length);
+    if (!bodies) { perror("open_memstream"); return 1; }
     for (Decl *fn = first; fn; fn = fn->next)
         if (fn->signature) function(fn);
+    if (ferror(bodies) || fclose(bodies) || fwrite(code, 1, length, stdout) != length) return 1;
     printf("int main(int argc, char **argv) { return (int)%s(argc, (uint8_t**)argv); }\n", entry->code);
     return fflush(stdout) || ferror(stdout);
 }

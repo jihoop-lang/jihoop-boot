@@ -1,0 +1,26 @@
+type State = Fresh | Used
+const INITIAL = State.Fresh
+
+fn fresh(s: State) -> bool {
+    match s {
+        Fresh => return true
+        Used => return false
+    }
+}
+
+fn step(n: *i64) -> i64 {
+    *n += 1
+    *n
+}
+
+fn choose(n: *i64, positive: bool) -> i64 {
+    if *n == 0 { step(n); } else { *n += 10 }
+    if positive { step(n) } else { -step(n) }
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var n = 0
+    if !fresh(INITIAL) || fresh(State.Used) { return 1 }
+    if choose(&n, true) != 2 || choose(&n, false) != -13 { return 2 }
+    return 0
+}

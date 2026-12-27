@@ -21,6 +21,11 @@ group unit "Translate and execute the compiler subset" {
     case modules "Resolve shared imports, records, callbacks and type arguments" "tests/modules.jhp" stdout "" stderr ""
     case aliases "Rename selected imports while keeping local names available" "tests/aliases.jhp" stdout "" stderr ""
     case argv "Keep the string pointer type of a null-terminated argument array" "tests/argv.jhp" stdout "" stderr ""
+    case table "Keep distinct typed table instances and infer nested pointer arguments" "tests/table.jhp" stdout "" stderr ""
+    case variants "Match qualified cases and infer a constructor result across modules" "tests/variants.jhp" stdout "" stderr ""
+    case slices "Slice a typed view and update the original storage through a prefix" "tests/slices.jhp" stdout "" stderr ""
+    case branches "Return the selected final branch and keep earlier statements local" "tests/branches.jhp" stdout "" stderr ""
+    case snapshot "Copy a fixed array field by value and restore every element" "tests/snapshot.jhp" stdout "" stderr ""
 }
 
 group errors "Invalid source and output diagnostics" {
@@ -33,6 +38,15 @@ group errors "Invalid source and output diagnostics" {
         write "${tmp}/library.jhp" "fn hidden() -> i64 { 1 }"
         write "${tmp}/bad.jhp" `import "library.jhp" { hidden as value }`
         run "${tmp}/bad.jhp" status 1 diagnostic "bad.jhp:1: invalid import"
+    }
+    test constructor "Reject a generic constructor with the wrong enclosing result type" {
+        write "${tmp}/bad.jhp" `type Option(T) = Some(T) | None
+fn main(argc: i64, argv: **u8) -> i64 { Some(42) }`
+        run "${tmp}/bad.jhp" status 1 diagnostic "constructor needs a matching result type"
+    }
+    test slice "Reject a non-pointer passed to slice_from" {
+        write "${tmp}/bad.jhp" `fn main(argc: i64, argv: **u8) -> i64 { slice_from(42, 1).len }`
+        run "${tmp}/bad.jhp" status 1 diagnostic "expected a slice pointer"
     }
     test incomplete "Reject a truncated declaration" {
         write "${tmp}/short.jhp" "fn main"

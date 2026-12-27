@@ -30,21 +30,22 @@ struct Binding {
     Type *type;
     Module *alias;
     Decl *generic;
-    bool exported, is_type;
+    bool exported, is_type, variant;
     Binding *next;
 };
 struct Type {
     char *c;
-    Type *ptr, *base, *element, *result;
+    Type *ptr, *base, *element, *result, *slice, *item;
     Binding *fields;
     Decl *record;
-    bool sum;
+    bool sum, payload;
 };
 struct Decl {
     Module *module;
     Token *site, *start, *body;
     Binding *name, *params;
-    Type *arg;
+    char *param, *param2;
+    Type *arg, *arg2;
     char *signature;
     int state;
     Decl *next;
@@ -55,6 +56,9 @@ extern Module *mod;
 extern Binding *locals;
 extern Type *word, *byte, *boolean, *nothing, *natural, *nil;
 extern int serial;
+extern Type *return_type;
+extern FILE *bodies;
+#define emit(...) fprintf(bodies, __VA_ARGS__)
 #define eq(a,b) (strcmp((a),(b)) == 0)
 #define NEW(T) ((T *)allocate(sizeof(T)))
 void *allocate(size_t size);
@@ -70,8 +74,11 @@ Binding *find(Binding *list, char *name);
 Binding *bind(Binding **list, char *name, Type *type, char *code);
 Binding *resolve(void);
 Type *pointer(Type *base);
+Type *slice(Type *item);
 Type *parse_type(void);
-Binding *specialize(Decl *d, Type *arg);
+void layout(Decl *d);
+Binding *specialize(Decl *d, Type *arg, Type *arg2);
+Binding *applied(Binding *b);
 Expr expression(int min);
 void function(Decl *d);
 #endif

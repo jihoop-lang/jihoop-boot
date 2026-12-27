@@ -1,49 +1,91 @@
 #include "boot.h"
 
+Type *return_type;
+
 static void statement(Type *result);
 
 static void block(Type *result) {
     Binding *scope = locals;
     need("{");
-    puts("{");
+    emit("{\n");
     while (!eat("}")) {
         if (eat(";")) continue;
         statement(result);
         if (!eat(";") && !eq(tok->text, "}") && same_line())
             fail(tok, "unexpected token %s after statement", tok->text);
     }
-    puts("}");
+    emit("}\n");
     locals = scope;
 }
 
-static void branch(void) {
+// A final if/else or match can return the value of the chosen arm.
+static Token *after_block(Token *open) {
+    int depth = 0;
+    for (Token *p = open; p->next; p = p->next) {
+        if (eq(p->text, "{")) depth++;
+        if (eq(p->text, "}") && --depth == 0) return p->next;
+    }
+    fail(open, "unclosed block");
+}
+
+static void branch(Type *result) {
     Expr condition = expression(1);
-    printf("if ((_Bool)(%s))\n", condition.code);
-    block(nothing);
+    if (result != nothing) {
+        Token *end = after_block(tok);
+        if (!eq(end->text, "else") || !eq(end->next->text, "{") ||
+            !eq(after_block(end->next)->text, "}")) result = nothing;
+    }
+    emit("if ((_Bool)(%s))\n", condition.code);
+    block(result);
     if (eat("else")) {
-        puts("else {");
-        if (eat("if")) branch();
-        else block(nothing);
-        puts("}");
+        emit("else {\n");
+        if (eat("if")) branch(result);
+        else block(result);
+        emit("}\n");
     }
 }
 
-static void match(void) {
+static void match(Type *result) {
     Expr e = expression(1);
     if (!e.type->sum) fail(prev, "expected tag");
-    printf("switch (%s) {\n", e.code);
+    char *id = fmt("match%d", ++serial);
+    if (e.type->payload) {
+        emit("%s %s = %s;\n", e.type->c, id, e.code);
+        emit("switch (%s.tag) {\n", id);
+    } else emit("switch (%s) {\n", e.code);
+    if (result != nothing && !eq(after_block(tok)->text, "}")) result = nothing;
     need("{");
     while (!eat("}")) {
-        Binding *tag = find(e.type->fields, identifier());
-        if (!tag) fail(prev, "unknown case");
+        Binding *scope = locals;
+        if (eat("_")) emit("default: {\n");
+        else {
+            char *name;
+            if (tok->next && eq(tok->next->text, ".")) {
+                Binding *tag = resolve();
+                if (!tag->variant || tag->type->record->body != e.type->record->body)
+                    fail(prev, "invalid qualified case");
+                name = tag->name;
+            } else name = identifier();
+            Binding *tag = find(e.type->fields, name);
+            if (!tag) fail(prev, "unknown case");
+            emit("case %s: {\n", tag->code);
+            if (tag->type) {
+                need("(");
+                if (!eat("_")) bind(&locals, identifier(), tag->type, fmt("%s.data.v_%s", id, name));
+                need(")");
+            }
+        }
         need("=>");
-        printf("case %s: {\n", tag->code);
-        if (eq(tok->text, "{")) block(nothing);
-        else statement(nothing);
-        puts("break; }");
+        if (eq(tok->text, "{")) block(result);
+        else if (eat("match")) match(result);
+        else if (result == nothing || eq(tok->text, "return")) statement(nothing);
+        else emit("return %s;\n", expression(1).code);
+        emit("break; }\n");
+        locals = scope;
         eat(",");
     }
-    puts("}");
+    emit("}\n");
+    if (result != nothing) emit("abort();\n");
 }
 
 static void local(void) {
@@ -62,33 +104,37 @@ static void local(void) {
             items = fmt("%s%s,", items, item.code);
         } while (eat(","));
         need("]");
-        printf("%s %s[] = {%s};\n", array->element->c, id, items);
+        emit("%s %s[] = {%s};\n", array->element->c, id, items);
         t = array;
     } else {
         Expr e = expression(1);
         if (!t) t = e.type;
         if (!t->c || t == nothing) fail(prev, "unsupported local type");
-        printf("%s %s = %s;\n", t->c, id, e.code);
+        // zeroed([N]T) supplies a C initializer. Other array values
+        // need a full copy, even when the source is a record field.
+        if (t->element && e.code[0] != '{') {
+            emit("%s %s;\nmemmove(%s, %s, sizeof(%s));\n", t->c, id, id, e.code, id);
+        } else emit("%s %s = %s;\n", t->c, id, e.code);
     }
     bind(&locals, name, t, id);
 }
 
 static void statement(Type *result) {
     if (eat("var") || eat("let")) local();
-    else if (eat("if")) branch();
-    else if (eat("match")) match();
+    else if (eat("if")) branch(result);
+    else if (eat("match")) match(result);
     else if (eat("while")) {
-        puts("for (;;) {");
+        emit("for (;;) {\n");
         Expr condition = expression(1);
-        printf("if (!(%s)) break;\n", condition.code);
+        emit("if (!(%s)) break;\n", condition.code);
         block(nothing);
-        puts("}");
-    } else if (eat("break") || eat("continue")) printf("%s;\n", prev->text);
+        emit("}\n");
+    } else if (eat("break") || eat("continue")) emit("%s;\n", prev->text);
     else if (eat("return")) {
-        if (!same_line() || eq(tok->text, "}") || eq(tok->text, ";")) puts("return;");
+        if (!same_line() || eq(tok->text, "}") || eq(tok->text, ";")) emit("return;\n");
         else {
             Expr e = expression(1);
-            printf("return %s;\n", e.code);
+            emit("return %s;\n", e.code);
         }
     } else {
         Expr lhs = expression(1);
@@ -97,19 +143,19 @@ static void statement(Type *result) {
             char *dst = fmt("dst%d", ++serial);
             if (lhs.type->element) {
                 if (*op != '=') fail(prev, "invalid array assignment");
-                printf("void *%s = &(%s);\n", dst, lhs.code);
+                emit("void *%s = &(%s);\n", dst, lhs.code);
                 Expr rhs = expression(1);
-                printf("memmove(%s, %s, sizeof(%s));\n", dst, rhs.code, lhs.code);
+                emit("memmove(%s, %s, sizeof(%s));\n", dst, rhs.code, lhs.code);
                 return;
             }
-            printf("%s *%s = &(%s);\n", lhs.type->c, dst, lhs.code);
-            if (*op != '=') printf("%s old_%s = *%s;\n", lhs.type->c, dst, dst);
+            emit("%s *%s = &(%s);\n", lhs.type->c, dst, lhs.code);
+            if (*op != '=') emit("%s old_%s = *%s;\n", lhs.type->c, dst, dst);
             Expr rhs = expression(1);
-            if (*op == '=') printf("*%s = %s;\n", dst, rhs.code);
-            else printf("*%s = (%s)(%sold_%s %c (%s));\n", dst, lhs.type->c,
+            if (*op == '=') emit("*%s = %s;\n", dst, rhs.code);
+            else emit("*%s = (%s)(%sold_%s %c (%s));\n", dst, lhs.type->c,
                         lhs.type->base ? "" : "(uint64_t)", dst, *op, rhs.code);
-        } else if (result != nothing && eq(tok->text, "}")) printf("return %s;\n", lhs.code);
-        else printf("%s;\n", lhs.code);
+        } else if (result != nothing && eq(tok->text, "}")) emit("return %s;\n", lhs.code);
+        else emit("%s;\n", lhs.code);
     }
 }
 
@@ -117,7 +163,8 @@ void function(Decl *d) {
     tok = d->body;
     mod = d->module;
     locals = d->params;
-    puts(d->signature);
+    emit("%s\n", d->signature);
+    return_type = d->name->type->result;
     block(d->name->type->result);
     locals = NULL;
 }

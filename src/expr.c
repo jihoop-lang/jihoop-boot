@@ -8,35 +8,63 @@ static Expr value(Type *type, char *code) {
 // Declarations have no initializer. Comma expressions sequence each save
 // at its actual evaluation site, including in loops and short-circuit arms.
 static char *save(Expr e, char **prefix) {
-    if (!e.type->c || e.type->element || e.type == nothing)
+    if (!bodies || !e.type->c || e.type->element || e.type == nothing)
         fail(prev, "cannot save this expression");
     char *name = fmt("tmp%d", ++serial);
-    printf("%s %s;\n", e.type->c, name);
+    emit("%s %s;\n", e.type->c, name);
     *prefix = fmt("%s%s=(%s),", *prefix, name, e.code);
     return name;
 }
 
-// Infer the arena element type from a parameter such as data: **T.
-static Type *infer_type(Decl *d, Expr *args, int n) {
+// One argument supplies both K and V in *Map(K, V). Arena and sorting
+// helpers infer T from a pointer or slice.
+static Binding *infer_types(Decl *d, Expr *args, int n) {
     Token *saved = tok, *before = prev;
     tok = d->start;
-    need("("); need("comptime");
-    char *name = identifier();
-    need(":"); need("type");
+    Type *a = NULL, *b = NULL;
     for (int i = 0; i < n; i++) {
-        need(","); identifier(); need(":");
+        if (i) need(",");
+        identifier(); need(":");
         Type *t = args[i].type;
         while (eat("*")) {
             if (!t->base) fail(prev, "cannot infer pointer parameter");
             t = t->base;
         }
-        if (eq(identifier(), name)) {
-            tok = saved;
-            prev = before;
-            return t;
+        if (eat("[")) {
+            eat("var"); need("]");
+            if (!t->item) fail(prev, "cannot infer slice parameter");
+            t = t->item;
+        }
+        char *name = identifier();
+        if (eq(name, d->param)) { a = t; break; }
+        if (eat("(")) {
+            Decl *instance = t->record;
+            if (!instance || !instance->arg || !eq(name, instance->name->name))
+                fail(prev, "cannot infer type arguments");
+            need(d->param);
+            if (d->param2) { need(","); need(d->param2); }
+            need(")");
+            a = instance->arg;
+            b = instance->arg2;
+            break;
         }
     }
-    fail(d->site, "cannot infer type argument");
+    tok = saved;
+    prev = before;
+    if (!a) fail(d->site, "cannot infer type argument");
+    return specialize(d, a, b);
+}
+
+// Distinguish a qualified type such as facts.Span from a nested call
+// such as value_or(map.get(...), null).
+static bool type_argument(void) {
+    if (eq(tok->text, "*") || eq(tok->text, "[")) return true;
+    if (!isalpha((unsigned char)*tok->text) && *tok->text != '_') return false;
+    Token *saved = tok, *before = prev;
+    bool type = resolve()->is_type;
+    tok = saved;
+    prev = before;
+    return type;
 }
 
 static Expr call(Expr callee, bool syscall, Decl *infer) {
@@ -51,9 +79,7 @@ static Expr call(Expr callee, bool syscall, Decl *infer) {
         if (!eat(",")) { need(")"); break; }
     }
     if (infer) {
-        Type *arg = infer_type(infer, list, n);
-        Binding *b = specialize(infer, arg);
-        printf("%s;\n", b->generic->signature);
+        Binding *b = infer_types(infer, list, n);
         callee = value(b->type, b->code);
     }
     if (!callee.type->result) fail(prev, "not a function");
@@ -131,6 +157,26 @@ static Expr conditional(void) {
                   test.effect || yes.effect || no.effect};
 }
 
+static Expr constructor(Type *t, char *name) {
+    // A generic Some or Err is always in a return position in the subset.
+    if (t->record->name->generic) {
+        if (!return_type || !return_type->record || return_type->record->body != t->record->body)
+            fail(prev, "constructor needs a matching result type");
+        t = return_type;
+    }
+    layout(t->record);
+    Binding *tag = find(t->fields, name);
+    if (!tag) fail(prev, "unknown variant");
+    if (!t->payload) return value(t, tag->code);
+    if (!tag->type) return value(t, fmt("((%s){.tag=%s})", t->c, tag->code));
+    need("(");
+    Expr e = expression(1);
+    need(")");
+    e.code = fmt("((%s){.tag=%s,.data.v_%s=%s})", t->c, tag->code, name, e.code);
+    e.type = t;
+    return e;
+}
+
 static Expr atom(void) {
     // The bootstrap uses comptime only for pure calls such as rex.
     if (eat("comptime")) return atom();
@@ -155,23 +201,35 @@ static Expr atom(void) {
         t->result = word;
         return call(value(t, "boot_syscall"), true, NULL);
     }
-    Binding *b = resolve();
-    if (b->generic) {
+    if (eat("slice_from")) {
         need("(");
-        Binding *local = find(locals, tok->text);
-        if (local && !local->is_type)
-            return call(value(b->type, b->code), false, b->generic);
-        b = specialize(b->generic, parse_type());
-        printf("%s;\n", b->generic->signature);
+        Expr data = expression(1);
+        if (!data.type->base) fail(prev, "expected a slice pointer");
         need(",");
+        Expr len = expression(1);
+        need(")");
+        Type *t = slice(data.type->base);
+        char *prefix = "";
+        if (data.effect || len.effect) data.code = save(data, &prefix);
+        return (Expr){t, fmt("(%s(%s){%s,%s})", prefix, t->c, data.code, len.code),
+                      data.effect || len.effect};
+    }
+    Binding *b = resolve();
+    if (b->variant) return constructor(b->type, b->name);
+    if (b->is_type) b = applied(b);
+    else if (b->generic) {
+        need("(");
+        if (!type_argument()) return call(value(b->type, b->code), false, b->generic);
+        Type *a = parse_type(), *second = NULL;
+        need(",");
+        if (b->generic->param2) { second = parse_type(); need(","); }
+        b = specialize(b->generic, a, second);
         return call(value(b->type, b->code), false, NULL);
     }
     if (!b->is_type) return value(b->type, b->code);
     if (b->type->sum) {
         need(".");
-        Binding *tag = find(b->type->fields, identifier());
-        if (!tag) fail(prev, "unknown variant");
-        return value(tag->type, tag->code);
+        return constructor(b->type, identifier());
     }
     need("{");
     char *fields = "", *prefix = "";
@@ -210,9 +268,24 @@ static Expr unary(void) {
             e.code = fmt("((%s)%s%s)", e.code, e.type->base ? "->" : ".", field->code);
             e.type = field->type;
         } else if (same_line() && eat("[")) {
-            Expr i = expression(1);
-            need("]");
+            Expr i = eq(tok->text, "..") ? value(word, "0") : expression(1);
             char *prefix = "";
+            if (eat("..")) {
+                if (!e.type->item) fail(prev, "expected a slice");
+                Expr end = expression(1);
+                need("]");
+                char *s = save(e, &prefix);
+                char *start = save(i, &prefix);
+                e.code = fmt("(%s(%s){%s.data+%s,(%s)-%s})", prefix, e.type->c, s,
+                             start, end.code, start);
+                e.effect |= i.effect || end.effect;
+                continue;
+            }
+            need("]");
+            if (e.type->item) {
+                e.code = fmt("(%s).data", e.code);
+                e.type = pointer(e.type->item);
+            }
             if (e.effect || i.effect) {
                 if (e.type->element) e.type = pointer(e.type->element);
                 e.code = save(e, &prefix);

@@ -1,0 +1,17 @@
+struct Writer { slots: [3]i64 }
+
+fn restore(w: *Writer) {
+    let saved = w.slots
+    w.slots[0] = 0
+    w.slots[2] += 1
+    w.slots = saved
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var w = zeroed(Writer)
+    w.slots[0] = 42
+    w.slots[2] = 7
+    restore(&w)
+    if w.slots[0] != 42 || w.slots[2] != 7 { return 1 }
+    return 0
+}
