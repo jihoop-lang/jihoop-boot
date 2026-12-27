@@ -3,10 +3,9 @@
 [사용 설명서](https://jihoop-lang.github.io/jihoop-boot/ko/) · [English](README.md)
 
 시스템 C 컴파일러로 현재 Jihoop 컴파일러 소스를 빌드합니다.
-[Jihoop 0.16.0](https://github.com/jihoop-lang/jihoop/commit/b6fe6cd07626e579a24c594bb8b8083e6f2d340d)의
-컴파일러 구현에 쓰인 문법과 공통 경로 및 프로세스 라이브러리에서 쓰는
-[가져오기 별칭과 인수 배열](docs/ko/translator.md)을 지원합니다. Jihoo, Jihoop 실행 파일,
-미리 생성한 파서, Git 이력, jbuild 없이 동작합니다.
+jihoop-boot 0.1.1은 Jihoop 0.19.0 컴파일러의 증명용 제네릭 테이블과
+입력 라이브러리 등에 쓰인 [문법](docs/ko/translator.md)을 지원합니다.
+Jihoo, Jihoop 실행 파일, 미리 생성한 파서, Git 이력, jbuild 없이 동작합니다.
 
 ## 시드 비교하기
 
@@ -70,10 +69,11 @@ Jihoop 자체 코드 생성기와 시작 코드를 사용합니다.
 ## 지원 범위와 테스트
 
 [lex.c](src/lex.c)가 소스를 토큰으로 나눕니다. [main.c](src/main.c)는
-로컬 모듈과 포함 파일을 읽고 선언, 레코드 배치, 타입 매개변수가 하나인
-할당 함수의 특수화를 처리합니다. [expr.c](src/expr.c)와 [body.c](src/body.c)는
-인수의 왼쪽부터 평가, 고정 배열, 콜백, 데이터가 없는 합 타입의 패턴 매칭 등
-표현식과 문장을 변환합니다. 호스트의 64비트 포인터, 2의 보수 정수와
+로컬 모듈과 포함 파일을 읽고 선언을 모아 레코드 배치를 정합니다.
+타입 매개변수가 한두 개인 선언은 구체적인 타입별로 특수화합니다.
+[expr.c](src/expr.c)와 [body.c](src/body.c)는 함수 인수를 왼쪽부터 평가하는
+순서를 보존하며 고정 배열, 슬라이스, 콜백과 합 타입의 패턴 매칭을 변환합니다.
+호스트의 64비트 포인터, 2의 보수 정수와
 부호 있는 산술 오른쪽 시프트를 사용합니다. 타입이 올바르고 진입점이
 `main(argc: i64, argv: **u8) -> i64`인 컴파일러 소스를 전제로 합니다.
 일반 타입 검사와 배열 범위 검사는 생략합니다. 순수한 `comptime` 호출은

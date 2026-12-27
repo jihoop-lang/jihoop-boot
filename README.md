@@ -3,9 +3,8 @@
 [Manual](https://jihoop-lang.github.io/jihoop-boot/) · [한국어](README.ko.md)
 
 Build the Jihoop compiler from its current source using a system C compiler.
-The translator covers the subset used by [Jihoop 0.16.0](https://github.com/jihoop-lang/jihoop/commit/b6fe6cd07626e579a24c594bb8b8083e6f2d340d),
-including the [renamed imports and argument arrays](docs/translator.md)
-in the portable path and process libraries.
+jihoop-boot 0.1.1 covers the [language subset](docs/translator.md) used by
+the Jihoop 0.19.0 compiler, including its generic proof tables and input library.
 It needs no Jihoo, Jihoop binary, generated parser, Git history or jbuild.
 
 ## Compare the seeds
@@ -73,9 +72,10 @@ This check cannot establish source safety or defend against a compromised host.
 
 [lex.c](src/lex.c) tokenizes the sources. [main.c](src/main.c) resolves local
 imports and includes, collects declarations, lays out records and specializes
-single-type arena helpers. [expr.c](src/expr.c) and [body.c](src/body.c) lower
-expressions and statements, including left-to-right calls, fixed arrays,
-callbacks and payload-free matches. The host uses 64-bit pointers, two's
+declarations with one or two type parameters. [expr.c](src/expr.c) and
+[body.c](src/body.c) preserve left-to-right evaluation of calls and translate
+fixed arrays, slices, callbacks and matches on tagged values.
+The host uses 64-bit pointers, two's
 complement integers and arithmetic signed right shifts. The translator expects
 well-typed compiler sources with `main(argc: i64, argv: **u8) -> i64`.
 It omits general type checking and bounds checks. It evaluates pure
