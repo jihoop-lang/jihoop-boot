@@ -80,7 +80,7 @@ Jihoop 자체 코드 생성기와 시작 코드를 사용합니다.
 실행 시 평가하며 내장 시작 코드 문자열의 어셈블리는 그대로 보존합니다.
 지원하지 않는 입력은 변환에 실패하거나 잘못된 C 코드를 만들 수 있습니다.
 
-개발용 테스트에는 [Jihoop 0.20.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 사용하세요.
+개발용 테스트에는 [Jihoop 0.20.1](https://jihoop-lang.github.io/jihoop/#install) 이상을 사용하세요.
 `integration/source`는 `../jihoop` 또는 `JIHOOP_SOURCE`에 있는 컴파일러
 소스를 변환하고 C 컴파일러로 검사합니다. 나머지 통합 테스트에는 소스와
 시드가 일치하는 이웃 저장소가 필요합니다. 독립 검증은 `./verify`로 직접 수행합니다.
