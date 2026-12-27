@@ -5,7 +5,7 @@
 시스템 C 컴파일러로 현재 Jihoop 컴파일러 소스를 빌드합니다.
 jihoop-boot 0.1.1은 Jihoop 0.19.0 컴파일러의 증명용 제네릭 테이블과
 입력 라이브러리 등에 쓰인 [문법](docs/ko/translator.md)을 지원합니다.
-Jihoo, Jihoop 실행 파일, 미리 생성한 파서, Git 이력, jbuild 없이 동작합니다.
+Jihoo, Jihoop 실행 파일, 미리 생성한 파서, Git 이력 없이 동작합니다.
 
 ## 시드 비교하기
 
@@ -80,11 +80,13 @@ Jihoop 자체 코드 생성기와 시작 코드를 사용합니다.
 실행 시 평가하며 내장 시작 코드 문자열의 어셈블리는 그대로 보존합니다.
 지원하지 않는 입력은 변환에 실패하거나 잘못된 C 코드를 만들 수 있습니다.
 
-jbuild가 있으면 다음 테스트를 실행할 수 있습니다. 통합 테스트에는 이웃
-저장소의 소스와 시드가 필요합니다. 검증할 컴파일러로 jbuild를 만들었어도
-독립 검증은 위의 셸 명령으로 직접 수행할 수 있습니다.
+개발할 때는 작업 실행을 지원하는 Jihoop으로 다음 테스트를 실행합니다.
+`integration/source`는 `../jihoop` 또는 `JIHOOP_SOURCE`에 있는 컴파일러
+소스를 변환하고 C 컴파일러로 검사합니다. 나머지 통합 테스트에는 소스와
+시드가 일치하는 이웃 저장소가 필요합니다. 독립 검증은 `./verify`로 직접 수행합니다.
 
 ```sh
-jbuild test unit errors
-jbuild test integration/compiler integration/mismatch integration/wasm
+jihoop build
+jihoop test unit errors integration/source
+jihoop test integration/compiler integration/mismatch integration/wasm
 ```

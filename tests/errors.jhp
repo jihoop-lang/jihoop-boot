@@ -1,0 +1,55 @@
+import "../testing/translator.jhp" { translator }
+import std.task { Context, write, read }
+import std.testing { expect_command, expect_equal, AnyOutput, includes }
+
+// Reject an unresolved name with its source location
+pub fn test_unknown(ctx: *Context) {
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/bad.jhp"), "fn main(argc: i64, argv: **u8) -> i64 { missing() }")
+    expect_command(ctx, [translator(ctx), format(ctx.mem, f"{ctx.tmp}/bad.jhp")],
+        1, AnyOutput, includes("bad.jhp:1: unknown name missing"))
+}
+
+// Reject a private name even when imported under a new name
+pub fn test_private_alias(ctx: *Context) {
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/library.jhp"), "fn hidden() -> i64 { 1 }")
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/bad.jhp"), `import "library.jhp" { hidden as value }`)
+    expect_command(ctx, [translator(ctx), format(ctx.mem, f"{ctx.tmp}/bad.jhp")],
+        1, AnyOutput, includes("bad.jhp:1: invalid import"))
+}
+
+// Reject a generic constructor with the wrong enclosing result type
+pub fn test_constructor(ctx: *Context) {
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/bad.jhp"), `type Option(T) = Some(T) | None
+fn main(argc: i64, argv: **u8) -> i64 { Some(42) }`)
+    expect_command(ctx, [translator(ctx), format(ctx.mem, f"{ctx.tmp}/bad.jhp")],
+        1, AnyOutput, includes("constructor needs a matching result type"))
+}
+
+// Reject a non-pointer passed to slice_from
+pub fn test_slice(ctx: *Context) {
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/bad.jhp"), "fn main(argc: i64, argv: **u8) -> i64 { slice_from(42, 1).len }")
+    expect_command(ctx, [translator(ctx), format(ctx.mem, f"{ctx.tmp}/bad.jhp")],
+        1, AnyOutput, includes("expected a slice pointer"))
+}
+
+// Reject a truncated declaration
+pub fn test_incomplete(ctx: *Context) {
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/short.jhp"), "fn main")
+    expect_command(ctx, [translator(ctx), format(ctx.mem, f"{ctx.tmp}/short.jhp")],
+        1, AnyOutput, includes("expected parameter list"))
+}
+
+// Require the compiler entry point ABI
+pub fn test_entry(ctx: *Context) {
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/entry.jhp"), "fn main() -> i64 { 0 }")
+    expect_command(ctx, [translator(ctx), format(ctx.mem, f"{ctx.tmp}/entry.jhp")],
+        1, AnyOutput, includes("expected main(argc:"))
+}
+
+// Never truncate an existing output
+pub fn test_preserve(ctx: *Context) {
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/existing.c"), "keep")
+    expect_command(ctx, [translator(ctx), "tests/order.jhp", format(ctx.mem, f"{ctx.tmp}/existing.c")],
+        1, AnyOutput, AnyOutput)
+    expect_equal(read(ctx, format(ctx.mem, f"{ctx.tmp}/existing.c")), "keep")
+}

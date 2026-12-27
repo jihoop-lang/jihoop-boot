@@ -1,0 +1,62 @@
+import "../testing/translator.jhp" { cc, translator }
+import std.task { Context }
+import std.testing { expect_command, exact, AnyOutput }
+
+fn execute(ctx: *Context, source: str) {
+    let c = format(ctx.mem, f"{ctx.tmp}/program.c")
+    let bin = format(ctx.mem, f"{ctx.tmp}/program")
+    expect_command(ctx, [translator(ctx), source, c], 0, exact(""), exact(""))
+    expect_command(ctx, [cc(ctx), "-std=c11", "-O2", "-fno-strict-aliasing", "-Isrc", c, "-o", bin],
+        0, AnyOutput, exact(""))
+    expect_command(ctx, [bin], 0, exact(""), exact(""))
+}
+
+// Preserve effects across arguments, branches and loops
+pub fn test_order(ctx: *Context) {
+    execute(ctx, "tests/order.jhp")
+}
+
+// Wrap integers, mask shifts and decode byte escapes
+pub fn test_words(ctx: *Context) {
+    execute(ctx, "tests/words.jhp")
+}
+
+// Resolve shared imports, records, callbacks and type arguments
+pub fn test_modules(ctx: *Context) {
+    execute(ctx, "tests/modules.jhp")
+}
+
+// Rename selected imports while keeping local names available
+pub fn test_aliases(ctx: *Context) {
+    execute(ctx, "tests/aliases.jhp")
+}
+
+// Keep the string pointer type of a null-terminated argument array
+pub fn test_argv(ctx: *Context) {
+    execute(ctx, "tests/argv.jhp")
+}
+
+// Keep distinct typed table instances and infer nested pointer arguments
+pub fn test_table(ctx: *Context) {
+    execute(ctx, "tests/table.jhp")
+}
+
+// Match qualified cases and infer a constructor result across modules
+pub fn test_variants(ctx: *Context) {
+    execute(ctx, "tests/variants.jhp")
+}
+
+// Slice a typed view and update the original storage through a prefix
+pub fn test_slices(ctx: *Context) {
+    execute(ctx, "tests/slices.jhp")
+}
+
+// Return the selected final branch and keep earlier statements local
+pub fn test_branches(ctx: *Context) {
+    execute(ctx, "tests/branches.jhp")
+}
+
+// Copy a fixed array field by value and restore every element
+pub fn test_snapshot(ctx: *Context) {
+    execute(ctx, "tests/snapshot.jhp")
+}

@@ -1,0 +1,38 @@
+import "../testing/translator.jhp" { cc, translator }
+import std.task { Context, getenv, run, write }
+import std.testing { expect_command, exact, includes, AnyOutput }
+
+// Confirm that every source used by the compiler fits the translator subset.
+pub fn test_source(ctx: *Context) {
+    let checkout = getenv(ctx, "JIHOOP_SOURCE")
+    let dir = if checkout == "" { "../jihoop" } else { checkout }
+    let c = format(ctx.mem, f"{ctx.tmp}/compiler.c")
+    run(ctx, [translator(ctx), format(ctx.mem, f"{dir}/compiler/main.jhp"), c])
+    run(ctx, [cc(ctx), "-std=c11", "-fsyntax-only", "-Werror=return-type", "-Isrc", c])
+}
+
+// Compare both native seeds without running either candidate
+pub fn test_compiler(ctx: *Context) {
+    ctx.timeout_ms = 120000
+    expect_command(ctx, ["./verify"], 0, includes("aarch64 matches"), exact(""))
+}
+
+// Reject a different executable even in a valid gzip stream
+pub fn test_mismatch(ctx: *Context) {
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/jihoop-x86_64-linux"), "different")
+    expect_command(ctx, ["gzip", format(ctx.mem, f"{ctx.tmp}/jihoop-x86_64-linux")],
+        0, AnyOutput, AnyOutput)
+    ctx.timeout_ms = 120000
+    expect_command(ctx, ["./verify", "../jihoop", ctx.tmp],
+        1, AnyOutput, includes("x86_64 compiler differs"))
+}
+
+// Reject a different Wasm compiler after both native comparisons
+pub fn test_wasm(ctx: *Context) {
+    expect_command(ctx, ["cp", "../jihoop/bootstrap/jihoop-x86_64-linux.gz", "../jihoop/bootstrap/jihoop-aarch64-linux.gz", format(ctx.mem, f"{ctx.tmp}/")],
+        0, AnyOutput, AnyOutput)
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/jihoop.wasm"), "different")
+    ctx.timeout_ms = 120000
+    expect_command(ctx, ["./verify", "../jihoop", ctx.tmp],
+        1, AnyOutput, includes("wasm32 compiler differs"))
+}

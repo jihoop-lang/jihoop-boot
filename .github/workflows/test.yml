@@ -1,0 +1,24 @@
+name: Test jihoop-boot
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jihoop-lang/jihoop@b9a68984e96556fa2d6088d0cdaad391cea2563b # Jihoop
+      - run: jihoop ci --offline

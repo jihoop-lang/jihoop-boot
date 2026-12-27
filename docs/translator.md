@@ -39,11 +39,13 @@ an explicit result type when the function returns a value.
 
 ## Check the translator
 
-With jbuild available, run the focused checks below. The integration group
-needs the sibling source and seeds. Use the standalone verifier for an
-independent check even if jbuild was built with the compiler under review.
+For development, use a Jihoop compiler with native tasks. The source check
+translates the compiler in `../jihoop` or `JIHOOP_SOURCE` and checks the
+result with the C compiler. The other integration checks need a sibling
+checkout with matching seeds. Run `./verify` directly for independent verification.
 
 ```sh
-jbuild test unit errors
-jbuild test integration/compiler integration/mismatch integration/wasm
+jihoop build
+jihoop test unit errors integration/source
+jihoop test integration/compiler integration/mismatch integration/wasm
 ```

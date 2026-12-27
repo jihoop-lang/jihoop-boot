@@ -1,0 +1,21 @@
+// Development-only helpers. The independent verifier runs cc directly.
+import std.task { Context, getenv, run }
+import std.string { to_c }
+import libjihoop.platform { os_file_info, OS_REGULAR }
+
+pub fn cc(ctx: *Context) -> str {
+    let value = getenv(ctx, "CC")
+    if value == "" { return "cc" }
+    value
+}
+
+pub fn compile(ctx: *Context, path: str) {
+    run(ctx, [cc(ctx), "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
+            "src/main.c", "src/lex.c", "src/expr.c", "src/body.c", "-o", path])
+}
+
+pub fn translator(ctx: *Context) -> str {
+    let path = format(ctx.mem, f"{ctx.work}/jihoop-boot")
+    if os_file_info(to_c(ctx.mem, path), false).kind != OS_REGULAR { compile(ctx, path) }
+    path
+}

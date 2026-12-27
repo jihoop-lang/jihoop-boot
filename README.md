@@ -5,7 +5,7 @@
 Build the Jihoop compiler from its current source using a system C compiler.
 jihoop-boot 0.1.1 covers the [language subset](docs/translator.md) used by
 the Jihoop 0.19.0 compiler, including its generic proof tables and input library.
-It needs no Jihoo, Jihoop binary, generated parser, Git history or jbuild.
+It needs no Jihoo, Jihoop binary, generated parser, or Git history.
 
 ## Compare the seeds
 
@@ -82,11 +82,13 @@ It omits general type checking and bounds checks. It evaluates pure
 `comptime` calls at runtime. Assembly in the compiler's embedded startup
 strings stays literal. Unsupported input may fail or produce incorrect C.
 
-With jbuild available, run the focused checks below. The integration group
-needs the sibling source and seeds. Use the standalone verifier for an
-independent check even if jbuild was built with the compiler under review.
+For development, use a Jihoop compiler with native tasks. The source check
+translates the compiler in `../jihoop` or `JIHOOP_SOURCE` and checks the
+result with the C compiler. The other integration checks need a sibling
+checkout with matching seeds. Run `./verify` directly for independent verification.
 
 ```sh
-jbuild test unit errors
-jbuild test integration/compiler integration/mismatch integration/wasm
+jihoop build
+jihoop test unit errors integration/source
+jihoop test integration/compiler integration/mismatch integration/wasm
 ```

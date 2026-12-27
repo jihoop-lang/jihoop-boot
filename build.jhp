@@ -1,0 +1,17 @@
+import std.testing { fail }
+import std.build { Context, mkdir, run }
+import "testing/translator.jhp" { compile }
+
+// Build the translator with the system C compiler.
+pub fn build(ctx: *Context) {
+    mkdir(ctx, "out")
+    compile(ctx, "out/jihoop-boot")
+}
+
+// Forward arguments to the standalone verifier for a development comparison.
+pub fn verify(ctx: *Context) {
+    if ctx.args.len == 0 { run(ctx, ["./verify"]) }
+    else if ctx.args.len == 1 { run(ctx, ["./verify", ctx.args[0]]) }
+    else if ctx.args.len == 2 { run(ctx, ["./verify", ctx.args[0], ctx.args[1]]) }
+    else { fail("usage: jihoop build verify -- [JIHOOP_SOURCE [RELEASE_DIRECTORY]]") }
+}

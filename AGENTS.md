@@ -29,11 +29,11 @@ without modifying the candidate or weakening the comparison.
 
 ## Check relevant behavior
 
-Add a focused regression case to `build.jbuild` for each behavior change.
-Use `jbuild test unit errors` for translation and diagnostics. For comparison
-failures, use `jbuild test integration/mismatch integration/wasm`.
+Add a focused regression case in `tests/` for each behavior change.
+Use `jihoop test unit errors` for translation and diagnostics. For comparison
+failures, use `jihoop test integration/mismatch integration/wasm`.
 
 After changing translation or verification, run `./verify` directly against
 the matching sibling Jihoop checkout. The development check
-`jbuild test integration/compiler` also exercises the rebuild. Use the direct
-command for independent verification so jbuild stays outside the trust chain.
+`jihoop test integration/compiler` also exercises the rebuild. Use the direct
+command for independent verification to keep the test runner outside the trust chain.
