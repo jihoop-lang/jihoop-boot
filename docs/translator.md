@@ -18,7 +18,7 @@ importing scope. The original `join` must be public. For a process argument
 array like `var args = ["rm", "--", null]`, the first value determines the element
 type, so `&args[0]` still has type `**u8` when the last entry is null.
 
-## Jihoop 0.22.1
+## Jihoop 0.22.1 and 0.23.0
 
 The translator handles the following constructs used by the compiler and
 its imports. It expects brace-delimited functions with typed parameters and

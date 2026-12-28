@@ -3,7 +3,7 @@
 [사용 설명서](https://jihoop-lang.github.io/jihoop-boot/ko/) · [English](README.md)
 
 시스템 C 컴파일러로 현재 Jihoop 컴파일러 소스를 빌드합니다.
-현재 소스는 Jihoop 0.22.1 컴파일러가 사용하는 [문법](docs/ko/translator.md)을
+0.1.2는 Jihoop 0.22.1과 0.23.0 컴파일러가 사용하는 [문법](docs/ko/translator.md)을
 지원합니다. 평가기의 슬라이스 연산과 메모리 검사기의 레코드 비교도 포함합니다.
 Jihoo, Jihoop 실행 파일, 미리 생성한 파서, Git 이력 없이 동작합니다.
 
