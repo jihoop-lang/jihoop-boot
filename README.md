@@ -1,6 +1,6 @@
 # jihoop-boot
 
-[Manual](https://jihoop-lang.github.io/jihoop-boot/) · [한국어](README.ko.md)
+[Manual](https://jihoop-lang.github.io/jihoop-boot/) · [Korean](README.ko.md)
 
 Build the Jihoop compiler from its current source using a system C compiler.
 jihoop-boot 0.1.1 covers the [language subset](docs/translator.md) used by
