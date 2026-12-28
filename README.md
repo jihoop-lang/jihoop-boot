@@ -3,8 +3,9 @@
 [Manual](https://jihoop-lang.github.io/jihoop-boot/) · [Korean](README.ko.md)
 
 Build the Jihoop compiler from its current source using a system C compiler.
-jihoop-boot 0.1.1 covers the [language subset](docs/translator.md) used by
-the Jihoop 0.19.0 compiler, including its generic proof tables and input library.
+This checkout covers the [language subset](docs/translator.md) used by
+Jihoop 0.22.1, including the evaluator's slices and the memory checker's
+record comparisons.
 It needs no Jihoo, Jihoop binary, generated parser, or Git history.
 
 ## Compare the seeds

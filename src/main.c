@@ -67,6 +67,7 @@ Type *slice(Type *item) {
         Type *t = item->slice = type(fmt("Slice%d", ++serial));
         t->item = item;
         bind(&t->fields, "len", word, "len");
+        bind(&t->fields, "data", pointer(item), "data");
         printf("typedef struct { %s *data; int64_t len; } %s;\n", item->c, t->c);
     }
     return item->slice;

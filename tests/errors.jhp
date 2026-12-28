@@ -53,3 +53,27 @@ pub fn test_preserve(ctx: *Context) {
         1, AnyOutput, AnyOutput)
     expect_equal(read(ctx, format(ctx.mem, f"{ctx.tmp}/existing.c")), "keep")
 }
+
+// A shorthand field needs a local binding, even if a global has that name
+pub fn test_shorthand(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.jhp")
+    write(ctx, path, `struct Position { offset: i64 }
+const offset = 4
+fn main(argc: i64, argv: **u8) -> i64 {
+    let p = Position { offset }
+    p.offset
+}`)
+    expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("no local for field offset"))
+}
+
+// Refuse to compare nested storage as raw bytes
+pub fn test_comparison(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.jhp")
+    write(ctx, path, `struct Pair { items: [2]i64 }
+fn main(argc: i64, argv: **u8) -> i64 {
+    let p = zeroed(Pair)
+    if p == p { return 0 }
+    return 1
+}`)
+    expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("record comparison needs scalar fields"))
+}

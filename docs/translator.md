@@ -18,9 +18,9 @@ importing scope. The original `join` must be public. For a process argument
 array like `var args = ["rm", "--", null]`, the first value determines the element
 type, so `&args[0]` still has type `**u8` when the last entry is null.
 
-## Jihoop 0.19.0
+## Jihoop 0.22.1
 
-jihoop-boot 0.1.1 handles the following constructs used by the compiler and
+The translator handles the following constructs used by the compiler and
 its imports. It expects brace-delimited functions with typed parameters and
 an explicit result type when the function returns a value.
 
@@ -28,9 +28,16 @@ an explicit result type when the function returns a value.
   `Map(K, V)`. Each distinct list of type arguments gets its own C declaration.
   Generic calls either give the types explicitly or infer them all from one
   argument, such as a pointer to a map.
-- `slice_from` pairs a pointer with a length. A range such as `xs[1..3]` or
-  `xs[..3]` shares storage with the original slice. A fixed array copied by
+- `slice_from` pairs a pointer with a length. A range such as `xs[1..3]`,
+  `xs[..3]` or `xs[1..]` shares storage with the original slice. The evaluator
+  uses `frame[i..].data` to pass a pointer into a writable frame. Both
+  the frame and the start index are evaluated once. A fixed array copied by
   `let saved = w.binders` instead preserves every element for later restoration.
+- In `ElfPosition { offset, address: value }`, `offset` reads the local
+  binding of the same name. The memory checker compares records such as
+  `LifeStep` with `==` and `!=`. The translator saves both operands in order
+  and compares scalar fields, ignoring padding. Nested records, arrays
+  and slices as fields are outside this comparison subset.
 - A case of `Option(T)` or `Result(T, E)` carries at most one value. The
   function's result type determines the types of generic constructors.
   A nested `match` can bind that value in a qualified case such as

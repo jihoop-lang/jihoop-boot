@@ -1,0 +1,24 @@
+struct Step { site: *i64, slot: i64, subtract: bool }
+
+fn advance(s: *Step) -> Step {
+    s.slot += 1
+    *s
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var n = 0
+    let site = &n
+    let slot = 7
+    var s = Step { site, slot, subtract: false }
+    if s != Step { site: &n, slot: 7, subtract: false } { return 1 }
+    if s == advance(&s) || s.slot != 8 { return 2 }
+    if advance(&s) == advance(&s) || s.slot != 10 { return 3 }
+    if false && advance(&s) != s { return 4 }
+    let saved = s
+    s.subtract = true
+    if s == saved || s.slot != 10 { return 5 }
+    s = saved
+    s.site = null
+    if s == saved { return 6 }
+    return 0
+}

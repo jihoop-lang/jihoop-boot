@@ -235,8 +235,13 @@ static Expr atom(void) {
     char *fields = "", *prefix = "";
     while (!eat("}")) {
         char *name = identifier();
-        need(":");
-        Expr v = expression(1);
+        Expr v;
+        if (eat(":")) v = expression(1);
+        else {
+            Binding *b = find(locals, name);
+            if (!b || b->is_type) fail(prev, "no local for field %s", name);
+            v = value(b->type, b->code);
+        }
         char *stored = save(v, &prefix);
         fields = fmt("%s.f_%s=%s,", fields, name, stored);
         if (!eat(",")) { need("}"); break; }
@@ -272,12 +277,14 @@ static Expr unary(void) {
             char *prefix = "";
             if (eat("..")) {
                 if (!e.type->item) fail(prev, "expected a slice");
-                Expr end = expression(1);
-                need("]");
                 char *s = save(e, &prefix);
                 char *start = save(i, &prefix);
-                e.code = fmt("(%s(%s){%s.data+%s,(%s)-%s})", prefix, e.type->c, s,
-                             start, end.code, start);
+                Expr end = eq(tok->text, "]") ? value(word, fmt("%s.len", s)) : expression(1);
+                need("]");
+                // The length and pointer come from the same saved slice.
+                // Avoid pointer arithmetic on an empty null slice.
+                e.code = fmt("(%s(%s){%s ? %s.data+%s : %s.data,(%s)-%s})",
+                             prefix, e.type->c, start, s, start, s, end.code, start);
                 e.effect |= i.effect || end.effect;
                 continue;
             }
@@ -317,6 +324,25 @@ static int precedence(char *op) {
     return 0;
 }
 
+// LifeStep and LifeFacts compare scalar fields. Snapshot each operand
+// once in source order and ignore padding, just as Jihoop does.
+static Expr record_comparison(Expr a, Expr b, char *op) {
+    Type *t = a.type;
+    if (t != b.type || !eq(t->record->site->text, "struct") ||
+        (!eq(op, "==") && !eq(op, "!="))) fail(prev, "unsupported record comparison");
+    char *prefix = "", *same = "1";
+    char *x = save(a, &prefix);
+    char *y = save(b, &prefix);
+    for (Binding *f = t->fields; f; f = f->next) {
+        Type *field = f->type;
+        if (field->record || field->element || field->item)
+            fail(prev, "record comparison needs scalar fields");
+        same = fmt("%s && %s.%s == %s.%s", same, x, f->code, y, f->code);
+    }
+    return (Expr){boolean, fmt("(%s%s(%s))", prefix, *op == '!' ? "!" : "", same),
+                  a.effect || b.effect};
+}
+
 Expr expression(int min) {
     Expr e = unary();
     while (same_line()) {
@@ -329,6 +355,10 @@ Expr expression(int min) {
             continue;
         }
         Expr b = expression(p+1);
+        if (p == 3 && e.type->record && !e.type->sum) {
+            e = record_comparison(e, b, op);
+            continue;
+        }
         char *prefix = "";
         if (p > 2 && (e.effect || b.effect)) e.code = save(e, &prefix);
         e.effect |= b.effect;

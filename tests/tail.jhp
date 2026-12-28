@@ -1,0 +1,21 @@
+fn view(data: *i64, calls: *i64) -> [var]i64 {
+    *calls += 1
+    slice_from(data, 3)
+}
+
+fn start(calls: *i64) -> i64 {
+    *calls += 1
+    *calls - 1
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var data = [10, 20, 30]
+    var calls = 0
+    let tail = view(&data[0], &calls)[start(&calls)..]
+    if calls != 2 || tail.len != 2 || tail.data[0] != 20 { return 1 }
+    tail.data[1] = 42
+    if data[2] != 42 || tail[2..].len != 0 { return 2 }
+    let empty = zeroed([var]i64)
+    if empty[..].data != null || empty[..].len != 0 { return 3 }
+    return 0
+}

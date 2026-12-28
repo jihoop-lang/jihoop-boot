@@ -60,3 +60,13 @@ pub fn test_branches(ctx: *Context) {
 pub fn test_snapshot(ctx: *Context) {
     execute(ctx, "tests/snapshot.jhp")
 }
+
+// Read a slice suffix through its data pointer and evaluate both operands once
+pub fn test_tail(ctx: *Context) {
+    execute(ctx, "tests/tail.jhp")
+}
+
+// Snapshot records with shorthand fields and compare only their scalar members
+pub fn test_records(ctx: *Context) {
+    execute(ctx, "tests/records.jhp")
+}
