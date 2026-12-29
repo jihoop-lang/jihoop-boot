@@ -3,9 +3,8 @@
 [Manual](https://jihoop-lang.github.io/jihoop-boot/) · [Korean](README.ko.md)
 
 Build the Jihoop compiler from its current source using a system C compiler.
-Version 0.1.2 covers the [language subset](docs/translator.md) used by
-Jihoop 0.22.1 and 0.23.0, including the evaluator's slices and the memory
-checker's record comparisons.
+This checkout covers the [language subset](docs/translator.md) used by
+Jihoop 0.26.0, including the range analysis and UTF-8 decoder.
 It needs no Jihoo, Jihoop binary, generated parser, or Git history.
 
 ## Compare the seeds
@@ -44,7 +43,7 @@ mkdir -p out
 cc -std=c11 -O2 src/*.c -o out/jihoop-boot
 out/jihoop-boot ../jihoop/compiler/main.jhp > out/compiler.c
 cc -std=c11 -O0 -fno-strict-aliasing -Isrc out/compiler.c -o out/stage0
-(cd ../jihoop && ../jihoop-boot/out/stage0 build --offline -O3 --target x86_64 compiler/main.jhp -o ../jihoop-boot/out/jihoop)
+(cd ../jihoop && JIHOOP_LIB="$PWD/lib" ../jihoop-boot/out/stage0 build --offline -O3 --target x86_64 compiler/main.jhp -o ../jihoop-boot/out/jihoop)
 out/jihoop --version
 ```
 
@@ -83,7 +82,7 @@ It omits general type checking and bounds checks. It evaluates pure
 `comptime` calls at runtime. Assembly in the compiler's embedded startup
 strings stays literal. Unsupported input may fail or produce incorrect C.
 
-For development tests, use [Jihoop 0.20.1](https://jihoop-lang.github.io/jihoop/#install)
+For development tests, use [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install)
 or later. The `integration/source` test translates the compiler in
 `../jihoop` or `JIHOOP_SOURCE` and checks the result with the C compiler.
 The other integration checks need a sibling checkout with matching seeds.

@@ -25,7 +25,9 @@ cp -R "$source_dir/compiler" "$source_dir/lib" "$source_dir/proof" "$work/"
 targets="x86_64 aarch64"
 if [ "$#" -eq 2 ]; then targets="$targets wasm32"; fi
 for target in $targets; do
-    (cd "$work" && ./stage0 build --offline -O3 --target "$target" compiler/main.jhp -o rebuilt)
+    # The verifier recognizes allocation contracts in the selected library.
+    # Use the private source copy even when the caller has another installation.
+    (cd "$work" && JIHOOP_LIB="$work/lib" ./stage0 build --offline -O3 --target "$target" compiler/main.jhp -o rebuilt)
     if [ "$target" = wasm32 ]; then
         candidate="$candidates/jihoop.wasm"
     else

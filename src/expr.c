@@ -144,7 +144,31 @@ static Expr literal(char *s) {
     return value(pointer(byte), fmt("((uint8_t*)\"%s\")", buf));
 }
 
+static void skip_block(void) {
+    Token *end = after_block(tok);
+    while (tok != end) take();
+}
+
 static Expr conditional(void) {
+    // The UTF-8 decoder selects the length of a pointer or slice. Only
+    // the selected arm is well typed in each specialization.
+    if (eq(tok->text, "comptime") && tok->next && tok->next->next &&
+        eq(tok->next->next->text, "==")) {
+        take();
+        Type *left = parse_type();
+        need("==");
+        Type *right = parse_type();
+        if (right != pointer(byte)) fail(prev, "expected a comptime comparison with *u8");
+        Expr chosen;
+        if (left == right) {
+            need("{"); chosen = expression(1); need("}"); need("else");
+            skip_block();
+        } else {
+            skip_block();
+            need("else"); need("{"); chosen = expression(1); need("}");
+        }
+        return chosen;
+    }
     Expr test = expression(1);
     need("{");
     Expr yes = expression(1);
@@ -178,7 +202,7 @@ static Expr constructor(Type *t, char *name) {
 }
 
 static Expr atom(void) {
-    // The bootstrap uses comptime only for pure calls such as rex.
+    // Outside type comparisons the compiler uses pure calls such as rex.
     if (eat("comptime")) return atom();
     if (eat("(")) { Expr e = expression(1); need(")"); return e; }
     if (eat("if")) return conditional();
@@ -200,6 +224,17 @@ static Expr atom(void) {
         Type *t = NEW(Type);
         t->result = word;
         return call(value(t, "boot_syscall"), true, NULL);
+    }
+    if (eat("str")) {
+        need("(");
+        Expr data = expression(1);
+        need(")");
+        if (data.type != pointer(byte)) fail(prev, "expected a byte pointer for str");
+        Type *t = slice(byte);
+        char *prefix = "";
+        char *s = save(data, &prefix);
+        return (Expr){t, fmt("(%s(%s){%s,(int64_t)strlen((const char *)%s)})", prefix, t->c, s, s),
+                      data.effect};
     }
     if (eat("slice_from")) {
         need("(");
@@ -267,6 +302,11 @@ static Expr unary(void) {
     Expr e = atom();
     for (;;) {
         if (eat(".")) {
+            if (e.type->element && eat("len")) {
+                if (e.effect) fail(prev, "expected a fixed array location");
+                e = value(word, fmt("BOOT_LENGTH(%s)", e.code));
+                continue;
+            }
             Type *r = e.type->base ? e.type->base : e.type;
             Binding *field = find(r->fields, identifier());
             if (!field) fail(prev, "unknown field %s on %s", prev->text, r->c ? r->c : "array");
@@ -276,6 +316,11 @@ static Expr unary(void) {
             Expr i = eq(tok->text, "..") ? value(word, "0") : expression(1);
             char *prefix = "";
             if (eat("..")) {
+                if (e.type->element) {
+                    Type *t = slice(e.type->element);
+                    e.code = fmt("((%s){%s,BOOT_LENGTH(%s)})", t->c, e.code, e.code);
+                    e.type = t;
+                }
                 if (!e.type->item) fail(prev, "expected a slice");
                 char *s = save(e, &prefix);
                 char *start = save(i, &prefix);

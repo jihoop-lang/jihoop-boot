@@ -39,6 +39,23 @@ pub fn test_incomplete(ctx: *Context) {
         1, AnyOutput, includes("expected parameter list"))
 }
 
+// A trailing token must not disappear when scanning an expression body.
+pub fn test_expression(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.jhp")
+    write(ctx, path, "fn main(argc: i64, argv: **u8) -> i64 = 1 2")
+    expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("invalid expression body"))
+}
+
+// Reject type comparisons outside the byte decoder's subset.
+pub fn test_type_comparison(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.jhp")
+    write(ctx, path, `fn main(argc: i64, argv: **u8) -> i64 {
+    let n = if comptime i64 == i64 { 0 } else { 1 }
+    n
+}`)
+    expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("expected a comptime comparison with *u8"))
+}
+
 // Require the compiler entry point ABI
 pub fn test_entry(ctx: *Context) {
     write(ctx, format(ctx.mem, f"{ctx.tmp}/entry.jhp"), "fn main() -> i64 { 0 }")

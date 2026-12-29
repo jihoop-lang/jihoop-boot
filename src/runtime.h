@@ -9,6 +9,8 @@
 #error The bootstrap host must be x86-64 Linux with 64-bit pointers
 #endif
 
+#define BOOT_LENGTH(a) ((int64_t)(sizeof(a) / sizeof((a)[0])))
+
 static inline int64_t boot_syscall(int64_t n, int64_t a, int64_t b, int64_t c,
                                    int64_t d, int64_t e, int64_t f) {
     long r = syscall(n, a, b, c, d, e, f);

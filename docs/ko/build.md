@@ -7,7 +7,7 @@ mkdir -p out
 cc -std=c11 -O2 src/*.c -o out/jihoop-boot
 out/jihoop-boot ../jihoop/compiler/main.jhp > out/compiler.c
 cc -std=c11 -O0 -fno-strict-aliasing -Isrc out/compiler.c -o out/stage0
-(cd ../jihoop && ../jihoop-boot/out/stage0 build --offline -O3 --target x86_64 compiler/main.jhp -o ../jihoop-boot/out/jihoop)
+(cd ../jihoop && JIHOOP_LIB="$PWD/lib" ../jihoop-boot/out/stage0 build --offline -O3 --target x86_64 compiler/main.jhp -o ../jihoop-boot/out/jihoop)
 out/jihoop --version
 ```
 

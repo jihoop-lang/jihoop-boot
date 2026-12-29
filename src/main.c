@@ -216,7 +216,13 @@ static void scan(char *path, int depth) {
             }
             d->start = tok;
             b->type = type(NULL);
-            while (!eq(tok->text, "{")) take();
+            while (!eq(tok->text, "{") && !eq(tok->text, "=")) take();
+            // The compiler's range constructors have single-line expression bodies.
+            if (eat("=")) {
+                d->body = prev;
+                while (tok->next && same_line()) take();
+                continue;
+            }
         } else fail(site, "unsupported declaration %s", kind);
         d->body = tok;
         need("{");

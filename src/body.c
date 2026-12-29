@@ -19,7 +19,8 @@ static void block(Type *result) {
 }
 
 // A final if/else or match can return the value of the chosen arm.
-static Token *after_block(Token *open) {
+Token *after_block(Token *open) {
+    if (!eq(open->text, "{")) fail(open, "expected block");
     int depth = 0;
     for (Token *p = open; p->next; p = p->next) {
         if (eq(p->text, "{")) depth++;
@@ -119,10 +120,43 @@ static void local(void) {
     bind(&locals, name, t, id);
 }
 
+// Capture the half-open range once, left to right. A C for loop also
+// advances the counter on continue and keeps it local to this block.
+static void for_loop(void) {
+    Binding *scope = locals;
+    char *name = identifier();
+    need("in");
+    int id = ++serial;
+    emit("{\n");
+    Expr first = expression(1);
+    if (eat("..")) {
+        if (first.type != word) fail(prev, "expected i64 range start");
+        emit("int64_t i%d = %s;\n", id, first.code);
+        Expr stop = expression(1);
+        if (stop.type != word) fail(prev, "expected i64 range end");
+        emit("int64_t end%d = %s;\n", id, stop.code);
+        emit("for (; i%d < end%d; ++i%d)\n", id, id, id);
+        bind(&locals, name, word, fmt("i%d", id));
+    } else {
+        Type *item = first.type->element;
+        if (!item || item->element) fail(prev, "expected a range or fixed array");
+        emit("%s *items%d = %s;\n", item->c, id, first.code);
+        emit("for (int64_t i%d = 0; i%d < BOOT_LENGTH(%s); ++i%d) {\n",
+             id, id, first.code, id);
+        emit("%s item%d = items%d[i%d];\n", item->c, id, id, id);
+        bind(&locals, name, item, fmt("item%d", id));
+    }
+    block(nothing);
+    if (first.type->element) emit("}\n");
+    emit("}\n");
+    locals = scope;
+}
+
 static void statement(Type *result) {
     if (eat("var") || eat("let")) local();
     else if (eat("if")) branch(result);
     else if (eat("match")) match(result);
+    else if (eat("for")) for_loop();
     else if (eat("while")) {
         emit("for (;;) {\n");
         Expr condition = expression(1);
@@ -145,7 +179,9 @@ static void statement(Type *result) {
                 if (*op != '=') fail(prev, "invalid array assignment");
                 emit("void *%s = &(%s);\n", dst, lhs.code);
                 Expr rhs = expression(1);
-                emit("memmove(%s, %s, sizeof(%s));\n", dst, rhs.code, lhs.code);
+                if (rhs.type->element && eq(rhs.code, "{0}"))
+                    emit("memset(%s, 0, sizeof(%s));\n", dst, lhs.code);
+                else emit("memmove(%s, %s, sizeof(%s));\n", dst, rhs.code, lhs.code);
                 return;
             }
             emit("%s *%s = &(%s);\n", lhs.type->c, dst, lhs.code);
@@ -154,7 +190,12 @@ static void statement(Type *result) {
             if (*op == '=') emit("*%s = %s;\n", dst, rhs.code);
             else emit("*%s = (%s)(%sold_%s %c (%s));\n", dst, lhs.type->c,
                         lhs.type->base ? "" : "(uint64_t)", dst, *op, rhs.code);
-        } else if (result != nothing && eq(tok->text, "}")) emit("return %s;\n", lhs.code);
+        } else if (result != nothing && eq(tok->text, "}")) {
+            // A final call such as fatal() cannot return in a well-typed
+            // value body. The C declaration alone has no such information.
+            if (lhs.type == nothing) emit("%s; abort();\n", lhs.code);
+            else emit("return %s;\n", lhs.code);
+        }
         else emit("%s;\n", lhs.code);
     }
 }
@@ -165,6 +206,14 @@ void function(Decl *d) {
     locals = d->params;
     emit("%s\n", d->signature);
     return_type = d->name->type->result;
-    block(d->name->type->result);
+    if (eat("=")) {
+        if (return_type == nothing || !same_line() || !tok->next)
+            fail(prev, "expected a typed single-line expression body");
+        emit("{\n");
+        Expr result = expression(1);
+        if (prev->line != d->body->line || (same_line() && tok->next))
+            fail(tok, "invalid expression body");
+        emit("return %s;\n}\n", result.code);
+    } else block(return_type);
     locals = NULL;
 }

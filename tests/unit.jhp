@@ -70,3 +70,28 @@ pub fn test_tail(ctx: *Context) {
 pub fn test_records(ctx: *Context) {
     execute(ctx, "tests/records.jhp")
 }
+
+// Return a record from an expression body followed by another declaration.
+pub fn test_expression(ctx: *Context) {
+    execute(ctx, "tests/expression.jhp")
+}
+
+// Evaluate bounds once in order, advance on continue and read each array item in turn.
+pub fn test_iteration(ctx: *Context) {
+    execute(ctx, "tests/iteration.jhp")
+}
+
+// Borrow a fixed array field, update its backing storage and clear it in place.
+pub fn test_array_view(ctx: *Context) {
+    execute(ctx, "tests/array_view.jhp")
+}
+
+// Select the type-specific length and evaluate each C string pointer only once.
+pub fn test_byte_length(ctx: *Context) {
+    execute(ctx, "tests/byte_length.jhp")
+}
+
+// Preserve the final non-returning call in a function with a result.
+pub fn test_exit(ctx: *Context) {
+    execute(ctx, "tests/exit.jhp")
+}

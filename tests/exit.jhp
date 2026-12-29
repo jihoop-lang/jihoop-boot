@@ -1,0 +1,8 @@
+fn stop() {
+    __jihoop_exit(0)
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    if argc == 0 { return 1 }
+    stop()
+}

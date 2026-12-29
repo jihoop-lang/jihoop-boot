@@ -1,0 +1,24 @@
+fn step(n: *i64) -> i64 {
+    *n += 1
+    *n
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var n = 0
+    var total = 0
+    for i in step(&n)..step(&n) + 2 {
+        if i == 2 { continue }
+        total += i
+    }
+    if n != 2 || total != 4 { return 1 }
+    for i in 3..1 { return 2 }
+    var values = [1, 2, 3]
+    for value in values {
+        values[0] = 0
+        values[1] = 9
+        if value == 3 { break }
+        total += value
+    }
+    if total != 14 { return 3 }
+    return 0
+}

@@ -20,5 +20,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: jihoop-lang/jihoop@8f9a85b3648cbd6cfa9f55b5b564a5d0b23cd85c # Jihoop 0.20.1
+      - uses: jihoop-lang/jihoop@c324885cd4a7c24cde647176a4fc7e0cfead4eea # Jihoop 0.26.0
       - run: jihoop ci --offline

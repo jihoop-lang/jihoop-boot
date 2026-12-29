@@ -18,11 +18,21 @@ importing scope. The original `join` must be public. For a process argument
 array like `var args = ["rm", "--", null]`, the first value determines the element
 type, so `&args[0]` still has type `**u8` when the last entry is null.
 
-## Jihoop 0.22.1 and 0.23.0
+## Jihoop 0.26.0
 
 The translator handles the following constructs used by the compiler and
-its imports. It expects brace-delimited functions with typed parameters and
-an explicit result type when the function returns a value.
+its imports. Functions have typed parameters and an explicit result type
+when they return a value.
+
+- The range analyzer uses single-line expression bodies such as
+  `fn exact_range(n: i64) -> WordRange = word_range(n, n)`. A block can also end in a
+  call that terminates the process.
+- A `for` loop evaluates the endpoints of a half-open range once, in order,
+  or reads the elements of a fixed array. Fixed arrays support `.len`,
+  borrowed slices and assignment from `zeroed`.
+- The UTF-8 decoder selects an expression with `if comptime T == *u8`
+  during specialization. The `str` constructor evaluates a byte pointer
+  once and measures the string up to its first zero byte.
 
 - The proof checker uses `BitTerms(T)`, and the standard library defines
   `Map(K, V)`. Each distinct list of type arguments gets its own C declaration.
@@ -46,7 +56,7 @@ an explicit result type when the function returns a value.
 
 ## Check the translator
 
-For development tests, use [Jihoop 0.20.1](https://jihoop-lang.github.io/jihoop/#install)
+For development tests, use [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install)
 or later. The `integration/source` test translates the compiler in
 `../jihoop` or `JIHOOP_SOURCE` and checks the result with the C compiler.
 The other integration checks need a sibling checkout with matching seeds.

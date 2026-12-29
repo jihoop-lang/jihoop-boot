@@ -1,0 +1,15 @@
+struct Range { low: i64, high: i64 }
+
+fn exact(n: i64) -> Range = bounds(n, n)
+fn pair() -> Range = bounds(-4, 7)
+
+fn bounds(low: i64, high: i64) -> Range {
+    Range { low, high }
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    let r = exact(42)
+    if r.low != 42 || r.high != 42 { return 1 }
+    if pair().low != -4 || pair().high != 7 { return 2 }
+    0
+}

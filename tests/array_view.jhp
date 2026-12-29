@@ -1,0 +1,13 @@
+struct Table { slots: [4]i64 }
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var table = zeroed(Table)
+    for i in 0..table.slots.len { table.slots[i] = i + 1 }
+    let prefix = table.slots[..3]
+    if prefix.len != 3 || prefix[2] != 3 { return 1 }
+    table.slots[1] = 42
+    if prefix[1] != 42 { return 2 }
+    table.slots = zeroed([4]i64)
+    if prefix[1] != 0 || table.slots[3] != 0 { return 3 }
+    return 0
+}

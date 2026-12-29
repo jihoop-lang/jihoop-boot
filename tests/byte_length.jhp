@@ -1,0 +1,18 @@
+fn bytes(n: *i64) -> *u8 {
+    *n += 1
+    "abc\0de"
+}
+
+fn size(comptime T: type, data: T, count: i64) -> i64 {
+    let n = if comptime T == *u8 { count } else { data.len }
+    n
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var calls = 0
+    let text = str(bytes(&calls))
+    if calls != 1 || text.len != 3 { return 1 }
+    let raw: *u8 = "abc\0de"
+    if size(raw, 6) != 6 || size(text, 6) != 3 { return 2 }
+    return 0
+}

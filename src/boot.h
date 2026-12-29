@@ -80,5 +80,6 @@ void layout(Decl *d);
 Binding *specialize(Decl *d, Type *arg, Type *arg2);
 Binding *applied(Binding *b);
 Expr expression(int min);
+Token *after_block(Token *open);
 void function(Decl *d);
 #endif

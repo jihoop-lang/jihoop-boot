@@ -3,8 +3,8 @@
 [사용 설명서](https://jihoop-lang.github.io/jihoop-boot/ko/) · [English](README.md)
 
 시스템 C 컴파일러로 현재 Jihoop 컴파일러 소스를 빌드합니다.
-0.1.2는 Jihoop 0.22.1과 0.23.0 컴파일러가 사용하는 [문법](docs/ko/translator.md)을
-지원합니다. 평가기의 슬라이스 연산과 메모리 검사기의 레코드 비교도 포함합니다.
+현재 소스는 Jihoop 0.26.0 컴파일러의 범위 분석기와 UTF-8 디코더가 사용하는
+[문법](docs/ko/translator.md)을 지원합니다.
 Jihoo, Jihoop 실행 파일, 미리 생성한 파서, Git 이력 없이 동작합니다.
 
 ## 시드 비교하기
@@ -42,7 +42,7 @@ mkdir -p out
 cc -std=c11 -O2 src/*.c -o out/jihoop-boot
 out/jihoop-boot ../jihoop/compiler/main.jhp > out/compiler.c
 cc -std=c11 -O0 -fno-strict-aliasing -Isrc out/compiler.c -o out/stage0
-(cd ../jihoop && ../jihoop-boot/out/stage0 build --offline -O3 --target x86_64 compiler/main.jhp -o ../jihoop-boot/out/jihoop)
+(cd ../jihoop && JIHOOP_LIB="$PWD/lib" ../jihoop-boot/out/stage0 build --offline -O3 --target x86_64 compiler/main.jhp -o ../jihoop-boot/out/jihoop)
 out/jihoop --version
 ```
 
@@ -80,7 +80,7 @@ Jihoop 자체 코드 생성기와 시작 코드를 사용합니다.
 실행 시 평가하며 내장 시작 코드 문자열의 어셈블리는 그대로 보존합니다.
 지원하지 않는 입력은 변환에 실패하거나 잘못된 C 코드를 만들 수 있습니다.
 
-개발용 테스트에는 [Jihoop 0.20.1](https://jihoop-lang.github.io/jihoop/#install) 이상을 사용하세요.
+개발용 테스트에는 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 사용하세요.
 `integration/source`는 `../jihoop` 또는 `JIHOOP_SOURCE`에 있는 컴파일러
 소스를 변환하고 C 컴파일러로 검사합니다. 나머지 통합 테스트에는 소스와
 시드가 일치하는 이웃 저장소가 필요합니다. 독립 검증은 `./verify`로 직접 수행합니다.
