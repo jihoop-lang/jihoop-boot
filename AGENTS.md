@@ -1,39 +1,18 @@
 # Maintaining jihoop-boot
 
-This repository has its own maintenance policy. The workspace directive to
-proactively improve dependencies and other projects does not apply here.
-Keep changes local unless the user explicitly requests cross-project work.
-Report relevant issues in sibling projects separately.
+Read the [README](README.md), check `git status` and preserve local edits.
 
-## Keep the verifier small and auditable
+- This verifier has its own maintenance policy. Keep changes local unless
+  the user explicitly requests cross-project work. Report other issues separately.
+- Change the C11 translator only for demonstrated correctness, security
+  or bootstrap needs. Keep verification independent of Jihoop-built tools.
+- Never execute a candidate. Compare every byte and fail on any mismatch.
 
-Read [README.md](README.md) and check Git status before editing. Preserve
-existing work. If the supported compiler still bootstraps correctly and
-there is no concrete security or correctness issue, leave the code alone.
+For development, try `jihoop test --offline unit/order errors/unknown`.
+After changing translation or verification, run `./verify` directly with
+matching Jihoop sources. Push only when authorized. Monitor CI only on request.
 
-- Fix demonstrated security, correctness or bootstrap compatibility problems.
-  Explain the failure and make the smallest change that addresses it.
-- Extend the translated subset only when the compiler or a source file it
-  uses actually requires the construct. A new Jihoop language feature alone
-  is no reason to implement it here.
-- Avoid speculative features, optimization work, unrelated refactoring and
-  new dependencies. Keep the translator in C11 for x86-64 Linux.
-
-## Preserve independent verification
-
-Keep the standalone path usable with the system C toolchain, a shell and
-standard Linux utilities. Keep Jihoop-built tools, generated tables and
-previous compiler binaries out of that path. Never execute a candidate.
-Compare every byte and fail on any mismatch. Investigate differences
-without modifying the candidate or weakening the comparison.
-
-## Check relevant behavior
-
-Add a focused regression case in `tests/` for each behavior change.
-Use `jihoop test unit errors` for translation and diagnostics. For comparison
-failures, use `jihoop test integration/mismatch integration/wasm`.
-
-After changing translation or verification, run `./verify` directly against
-the matching sibling Jihoop checkout. The development check
-`jihoop test integration/compiler` also exercises the rebuild. Use the direct
-command for independent verification to keep the test runner outside the trust chain.
+Use [AGENTS-full.md](AGENTS-full.md) for
+[scope](AGENTS-full.md#keep-the-verifier-small-and-auditable),
+[independence](AGENTS-full.md#preserve-independent-verification) and
+[regression checks](AGENTS-full.md#check-relevant-behavior).
