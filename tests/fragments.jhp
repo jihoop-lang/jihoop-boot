@@ -1,0 +1,22 @@
+fn number(i: *i64) -> i64 {
+    *i += 1
+    *i
+}
+
+fn pack(xs: []i64, suffix: str) -> i64 {
+    var total = 0
+    for x in xs { total = 10 * total + x }
+    total * 10 + suffix.len
+}
+
+fn first(text: *u8) -> u8 { text[0] }
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var i = 0
+    let suffix = if number(&i) == 1 { "a\0b" } else { "other" }
+    if pack([number(&i), number(&i), number(&i)], suffix) != 2343 { return 1 }
+    if i != 4 { return 2 }
+    let label = if argc == 1 { "first" } else { "second" }
+    if pack([42], label) != 425 || first(label) != 'f' { return 3 }
+    return 0
+}

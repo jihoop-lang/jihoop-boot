@@ -129,3 +129,11 @@ pub fn test_offset(ctx: *Context) {
 fn main(argc: i64, argv: **u8) -> i64 { offset_of(Header, b) }`)
     expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("bad.jhp:2: expected a record field"))
 }
+
+// Keep list arguments limited to the native emitter's numeric slice type.
+pub fn test_fragment_type(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.jhp")
+    write(ctx, path, `fn consume(a: []i64) -> i64 { a.len }
+fn main(argc: i64, argv: **u8) -> i64 { consume([1, true]) }`)
+    expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("bad.jhp:2: expected an i64 slice element"))
+}

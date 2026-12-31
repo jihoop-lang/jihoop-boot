@@ -105,3 +105,8 @@ pub fn test_cleanup(ctx: *Context) {
 pub fn test_text(ctx: *Context) {
     execute(ctx, "tests/text.jhp")
 }
+
+// Borrow temporary numeric slices and preserve both views of inferred text.
+pub fn test_fragments(ctx: *Context) {
+    execute(ctx, "tests/fragments.jhp")
+}

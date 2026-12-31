@@ -29,9 +29,12 @@ The translator implements the subset needed to build the compiler.
   release of a pointer in the outer function block. The return value is
   saved before cleanup.
 - Counted `str` literals preserve embedded zeroes. Equality compares lengths
-  and bytes. Indexed loops visit slices or arrays in order. Compiler output
-  uses `format(mem, f"...")` with the source arena's append operations,
-  including escaped braces, integers, C strings and counted text.
+  and bytes. Indexed loops visit slices or arrays in order. A local
+  constant string keeps its pointer and byte count after a branch.
+- Native code fragments borrow short `[]i64` arguments such as `[x, y]`.
+  Each element is evaluated once in order. Earlier revisions using
+  `format(mem, f"...")` append escaped braces, integers, C strings and
+  counted text with the source arena.
 - The Jihoox launch record uses `offset_of`. The image layout function
   returns a fixed array by value. Its `ensures` contract is erased here.
   The independent translation does not certify the contract.

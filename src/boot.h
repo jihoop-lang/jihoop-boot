@@ -26,7 +26,7 @@ struct Module {
     Module *next;
 };
 struct Binding {
-    char *name, *code;
+    char *name, *code, *text;
     Type *type;
     Module *alias;
     Decl *generic;

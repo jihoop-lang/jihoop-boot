@@ -142,6 +142,7 @@ static Type *array_literal(char *id, bool text) {
 }
 
 static void local(void) {
+    bool immutable = eq(prev->text, "let");
     char *name = identifier();
     Type *t = eat(":") ? parse_type() : NULL;
     need("=");
@@ -149,6 +150,14 @@ static void local(void) {
     if (eat("[")) t = array_literal(id, false);
     else {
         Expr e = adapt(expression(1), t);
+        // An inferred constant string can supply either a byte pointer
+        // or counted text. Save the chosen branch once, including its size.
+        if (immutable && !t && e.text) {
+            emit("%s text_%s = %s; uint8_t *%s = text_%s.data;\n",
+                 slice(byte)->c, id, e.text, id, id);
+            bind(&locals, name, pointer(byte), id)->text = fmt("text_%s", id);
+            return;
+        }
         if (!t) t = e.type;
         if (!t->c || t == nothing) fail(prev, "unsupported local type");
         // zeroed([N]T) supplies a C initializer. Other array values

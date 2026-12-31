@@ -129,6 +129,22 @@ static Expr lambda(Type *t) {
     return value(t, fmt("((%s){lambda%d,&(Env%d){%s}})", t->c, id, id, values));
 }
 
+// Native emitter fragments borrow short []i64 lists for the duration of
+// one call. Assign each element at the call site in left-to-right order.
+static Expr word_list(Type *t) {
+    if (!t || t->item != word) fail(prev, "expected an i64 slice parameter");
+    char *name = fmt("numbers%d", ++serial), *prefix = "";
+    int count = 0;
+    do {
+        Expr item = expression(1);
+        if (item.type != word) fail(prev, "expected an i64 slice element");
+        prefix = fmt("%s%s[%d]=%s,", prefix, name, count++, item.code);
+    } while (eat(",") && !eq(tok->text, "]"));
+    need("]");
+    emit("int64_t %s[%d];\n", name, count);
+    return (Expr){t, fmt("(%s(%s){%s,%d})", prefix, t->c, name, count), true, NULL};
+}
+
 static Expr call(Expr callee, bool syscall, Decl *infer) {
     char *args = "", *prefix = "";
     Expr list[64];
@@ -136,7 +152,9 @@ static Expr call(Expr callee, bool syscall, Decl *infer) {
     bool effects = false;
     while (!eat(")")) {
         if (n == 64) fail(tok, "too many arguments");
-        list[n] = eat("fn") ? lambda(parameter(callee.type, n)) : expression(1);
+        if (eat("fn")) list[n] = lambda(parameter(callee.type, n));
+        else if (eat("[")) list[n] = word_list(parameter(callee.type, n));
+        else list[n] = expression(1);
         effects |= list[n++].effect;
         if (!eat(",")) { need(")"); break; }
     }
@@ -441,7 +459,7 @@ static Expr atom(void) {
         b = specialize(b->generic, a, second);
         return call(value(b->type, b->code), false, NULL);
     }
-    if (!b->is_type) return value(b->type, b->code);
+    if (!b->is_type) return (Expr){b->type, b->code, false, b->text};
     if (b->type->sum) {
         need(".");
         return constructor(b->type, identifier());
