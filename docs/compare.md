@@ -4,8 +4,8 @@ Check that the source revision matches the compiler files and fits the [translat
 
 ## Choose a toolchain and inputs
 
-Use x86-64 Linux, GCC or Clang with C11 and libc headers, a POSIX shell,
-gzip and standard Linux utilities. Put the matching Jihoop source checkout
+Use x86-64 Linux, GCC or Clang with C11 and libc headers, a POSIX shell
+and standard Linux utilities. Put the matching Jihoop source checkout
 beside this directory. From here, run
 
 ```sh
@@ -18,6 +18,10 @@ executable. The [verifier](../verify) copies only the compiler, libraries and
 proof source trees to a private temporary directory. It prints a digest of
 each matching executable and returns nonzero on any failure. Changes to
 the compiler since the seeds were cut may legitimately change the bytes.
+
+For each CPU the verifier reads `bootstrap/jihoop-x86_64-linux` or
+`bootstrap/jihoop-aarch64-linux` directly. If the file is absent, it reads
+the older `.gz` archive. Only compressed inputs need gzip.
 
 To verify compiler-only release files, pass both the matching source checkout
 and a directory containing `jihoop-x86_64-linux.gz`, `jihoop-aarch64-linux.gz`

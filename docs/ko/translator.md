@@ -18,7 +18,26 @@
 `var args = ["rm", "--", null]`의 원소 타입은 첫 값으로 정합니다. 마지막 값이
 `null`이어도 `&args[0]`의 타입은 `**u8`입니다.
 
-## Jihoop 0.26.0
+## Jihoop 0.30.0
+
+변환기는 컴파일러 빌드에 필요한 문법을 지원합니다.
+
+- 터미널 드라이버는 `signature`, `implements`와 비공개 필드를 사용합니다.
+  메모리 배치는 가져온 레코드를 따릅니다. 인터페이스 검사와 접근 제어는
+  Jihoop이 담당합니다. 자동 완성 콜백은 캡처한 값과 인수를 생성한 C 함수에
+  전달합니다. 프롬프트는 함수의 가장 바깥 블록에서 포인터를 해제하는 호출
+  하나를 `defer`로 미룹니다. 반환할 값을 저장한 뒤 포인터를 해제합니다.
+- 길이가 있는 `str` 리터럴 안의 널 바이트를 보존합니다. 문자열을 비교할 때는
+  길이와 바이트를 검사합니다. 인덱스가 있는 루프는 슬라이스나 배열을 순서대로
+  순회합니다. 컴파일러의 `format(mem, f"...")`은 소스의 아레나에 중괄호,
+  정수, C 문자열과 길이가 있는 문자열을 차례로 추가합니다.
+- Jihoox의 실행 정보 레코드는 `offset_of`를 사용합니다. 이미지 배치 함수는
+  고정 배열을 값으로 돌려줍니다. 변환 과정에서 `ensures` 계약은 지웁니다.
+  독립 변환기가 계약을 검증하지는 않습니다.
+- 어셈블러의 조건식 분기 안에 지역 변수나 여러 식을 쓸 수 있습니다.
+  선택한 분기만 실행됩니다.
+
+## 이전 버전의 컴파일러
 
 변환기는 컴파일러와 컴파일러가 가져오는 모듈에 쓰인 다음 문법을
 지원합니다. 함수는 매개변수 타입을 지정해야 합니다.
@@ -52,12 +71,14 @@
 ## 변환기 검사
 
 개발용 테스트에는 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 사용하세요.
-`integration/source`는 `../jihoop` 또는 `JIHOOP_SOURCE`에 있는 컴파일러
-소스를 변환하고 C 컴파일러로 검사합니다. 나머지 통합 테스트에는 소스와
-시드가 일치하는 이웃 저장소가 필요합니다. 독립 검증은 `./verify`로 직접 수행합니다.
+통합 테스트는 기본적으로 `../jihoop`을 사용합니다. 다른 소스를 쓰려면
+`JIHOOP_SOURCE`를 지정하세요. `source`는 생성한 C 코드를 검사하고
+`format`은 해당 소스의 아레나를 사용해 문자열을 만듭니다. 비교 테스트에는
+버전이 일치하는 소스와 시드가 필요합니다. 독립 검증은 `./verify`로 직접
+수행합니다.
 
 ```sh
 jihoop build
-jihoop test unit errors integration/source
-jihoop test integration/compiler integration/mismatch integration/wasm
+jihoop test unit errors integration/source integration/format
+jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
 ```

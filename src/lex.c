@@ -70,8 +70,11 @@ Token *lex(char *path) {
         exit(1);
     }
     fclose(f);
+    return tokens(path, p, 1);
+}
+
+Token *tokens(char *path, unsigned char *p, int line) {
     Token head = {0}, *last = &head;
-    int line = 1;
     for (;;) {
         if (isspace(*p)) { if (*p++ == '\n') line++; continue; }
         if (p[0] == '/' && p[1] == '/') {

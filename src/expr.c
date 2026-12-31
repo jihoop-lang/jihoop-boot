@@ -1,8 +1,17 @@
+#define _XOPEN_SOURCE 700
 #include "boot.h"
 #include <errno.h>
 
 static Expr value(Type *type, char *code) {
-    return (Expr){type, code, false};
+    return (Expr){type, code, false, NULL};
+}
+
+// String literals retain both representations until a parameter, result
+// or peer operand selects counted bytes. A zero byte belongs to the text.
+Expr adapt(Expr e, Type *target) {
+    if (target == slice(byte) && e.type == pointer(byte) && e.text)
+        return (Expr){target, e.text, e.effect, NULL};
+    return e;
 }
 
 // Declarations have no initializer. Comma expressions sequence each save
@@ -67,6 +76,59 @@ static bool type_argument(void) {
     return type;
 }
 
+// Parameter bindings are stored right to left.
+static Type *parameter(Type *fn, int index) {
+    int n = 0;
+    for (Binding *b = fn->params; b; b = b->next) n++;
+    for (Binding *b = fn->params; b; b = b->next)
+        if (--n == index) return b->type;
+    return NULL;
+}
+
+// The completion callbacks use expression lambdas with one or two
+// inferred parameters. Copy captured locals into the calling block.
+static Expr lambda(Type *t) {
+    if (!t || !t->callback || capture_scope || captures)
+        fail(prev, "expected a comptime callback parameter");
+    int id = ++serial;
+    capture_scope = locals;
+    locals = NULL;
+    char *params = "";
+    bool group = eat("(");
+    int count = 0;
+    do {
+        Type *arg = parameter(t, count++);
+        if (!arg) fail(tok, "too many callback parameters");
+        char *name = identifier();
+        char *code = fmt("v_%s", name);
+        bind(&locals, name, arg, code);
+        params = fmt("%s, %s %s", params, arg->c, code);
+    } while (group && eat(","));
+    if (parameter(t, count)) fail(tok, "missing callback parameter");
+    if (group) need(")");
+    need("=>");
+    FILE *outer = bodies;
+    char *body;
+    size_t size;
+    bodies = open_memstream(&body, &size);
+    if (!bodies) { perror("open_memstream"); exit(1); }
+    Expr e = adapt(expression(1), t->result);
+    if (ferror(bodies) || fclose(bodies)) fail(prev, "cannot translate callback");
+    bodies = outer;
+    char *fields = "", *values = "";
+    for (Binding *b = captures; b; b = b->next) {
+        fields = fmt("%s %s c_%s;", fields, b->type->c, b->name);
+        values = fmt("%s .c_%s = %s,", values, b->name, b->code);
+    }
+    if (!captures) fail(prev, "expected a capturing callback");
+    printf("typedef struct {%s } Env%d;\n", fields, id);
+    printf("static %s lambda%d(void *p%s) { Env%d *env = p;\n%sreturn %s;\n}\n",
+           t->result->c, id, params, id, body, e.code);
+    locals = capture_scope;
+    capture_scope = captures = NULL;
+    return value(t, fmt("((%s){lambda%d,&(Env%d){%s}})", t->c, id, id, values));
+}
+
 static Expr call(Expr callee, bool syscall, Decl *infer) {
     char *args = "", *prefix = "";
     Expr list[64];
@@ -74,7 +136,7 @@ static Expr call(Expr callee, bool syscall, Decl *infer) {
     bool effects = false;
     while (!eat(")")) {
         if (n == 64) fail(tok, "too many arguments");
-        list[n] = expression(1);
+        list[n] = eat("fn") ? lambda(parameter(callee.type, n)) : expression(1);
         effects |= list[n++].effect;
         if (!eat(",")) { need(")"); break; }
     }
@@ -84,6 +146,9 @@ static Expr call(Expr callee, bool syscall, Decl *infer) {
     }
     if (!callee.type->result) fail(prev, "not a function");
     if (syscall && (n < 1 || n > 7)) fail(prev, "invalid syscall");
+    Binding *params = callee.type->params;
+    for (int i = n - 1; i >= 0 && params; i--, params = params->next)
+        list[i] = adapt(list[i], params->type);
     for (int i = 0; i < n; i++) {
         Expr e = list[i];
         char *arg = effects && n > 1 && e.type->c ? save(e, &prefix) : e.code;
@@ -91,7 +156,13 @@ static Expr call(Expr callee, bool syscall, Decl *infer) {
         args = fmt("%s%s%s", args, i ? "," : "", arg);
     }
     if (syscall) while (n++ < 7) args = fmt("%s,0", args);
-    return (Expr){callee.type->result, fmt("(%s%s(%s))", prefix, callee.code, args), true};
+    Type *result = callee.type->result;
+    if (callee.type->callback) {
+        args = fmt("%s.env%s%s", callee.code, n ? "," : "", args);
+        callee.code = fmt("%s.call", callee.code);
+    }
+    return (Expr){result, fmt("(%s%s(%s))%s", prefix, callee.code, args,
+                               result->element ? ".items" : ""), true, NULL};
 }
 
 static Expr literal(char *s) {
@@ -108,6 +179,8 @@ static Expr literal(char *s) {
         }
         errno = 0;
         unsigned long long n = strtoull(copy, &p, base);
+        if (!errno && p != copy && eq(p, "u8") && n <= 255)
+            return value(byte, fmt("((uint8_t)%llu)", n));
         if (errno || p == copy || (*p && !eq(p, "u64") && !eq(p, "i64")))
             fail(prev, "unsupported integer %s", prev->text);
         if (eq(p, "u64")) return value(natural, fmt("%lluULL", n));
@@ -141,12 +214,106 @@ static Expr literal(char *s) {
         else *out++ = (char)ch;
     }
     if (quote == 39) fail(prev, "empty byte literal");
-    return value(pointer(byte), fmt("((uint8_t*)\"%s\")", buf));
+    Expr e = value(pointer(byte), fmt("((uint8_t*)\"%s\")", buf));
+    e.text = fmt("((%s){%s,sizeof(\"%s\")-1})", slice(byte)->c, e.code, buf);
+    return e;
+}
+
+// Native extraction uses format(arena, f"...") for its generated
+// Jihoop. Build the same counted result with the source arena's public
+// byte operations. Evaluate holes in order at the expression site.
+static Expr formatted(void) {
+    need("(");
+    Expr mem = expression(1);
+    if (!mem.type->base || !mem.type->base->record) fail(prev, "expected an arena");
+    Binding *api = mem.type->base->record->module->names;
+    Binding *buffer = find(api, "buffer"), *append = find(api, "append");
+    Binding *integer = find(api, "append_int"), *cstring = find(api, "append_string");
+    if (!buffer || !append || !integer || !cstring || !buffer->type->result)
+        fail(prev, "missing arena formatting API");
+    need(",");
+    need("f");
+    Token *site = tok;
+    char *p = take();
+    if (*p++ != '"') fail(site, "expected a quoted format");
+    char *end = p + strlen(p)-1;
+    char *buf = allocate(strlen(p)+1);
+    char *id = fmt("format%d", ++serial);
+    emit("%s %s;\n", buffer->type->result->c, id);
+    char *prefix = fmt("%s=%s(%s),", id, buffer->code, mem.code);
+    while (p < end) {
+        Expr part;
+        if (*p == '{' && p[1] != '{') {
+            p++;
+            char *close = strchr(p, '}');
+            if (!close || close >= end) fail(site, "missing closing brace");
+            Token *after = tok;
+            tok = tokens(site->file, (unsigned char *)fmt("%.*s", (int)(close-p), p), site->line);
+            part = expression(1);
+            if (tok->next) fail(tok, "unsupported format expression");
+            prev = site;
+            tok = after;
+            p = close+1;
+        } else {
+            char *out = buf;
+            while (p < end) {
+                if (*p == '{' && p[1] != '{') break;
+                if (*p == '{' || *p == '}') {
+                    if (p[1] != *p) fail(site, "invalid format brace");
+                    p++;
+                }
+                *out++ = *p++;
+            }
+            *out = 0;
+            part = literal(fmt("\"%s\"", buf));
+        }
+        part = adapt(part, slice(byte));
+        if (part.type == slice(byte)) {
+            char *s = save(part, &prefix);
+            prefix = fmt("%s%s(%s,%s.data,%s.len),", prefix, append->code, id, s, s);
+        } else if (part.type == word || part.type == pointer(byte)) {
+            Binding *fn = part.type == word ? integer : cstring;
+            prefix = fmt("%s%s(%s,%s),", prefix, fn->code, id, part.code);
+        } else fail(site, "unsupported format value");
+    }
+    need(")");
+    Type *t = slice(byte);
+    return (Expr){t, fmt("(%s(%s){%s->f_data,%s->f_len})", prefix, t->c, id, id), true, NULL};
 }
 
 static void skip_block(void) {
     Token *end = after_block(tok);
     while (tok != end) take();
+}
+
+// Inline assembly chooses a width only after parsing its qualifier.
+static Expr expression_block(void) {
+    need("{");
+    Binding *scope = locals;
+    char *prefix = "";
+    while (eat("let")) {
+        char *name = identifier();
+        need("=");
+        Expr init = expression(1);
+        bind(&locals, name, init.type, save(init, &prefix));
+        if (!eat(";") && same_line()) fail(tok, "expected a branch value");
+    }
+    Expr e = expression(1);
+    while (eat(";")) {
+        Expr next = expression(1);
+        if (next.text) next.text = fmt("(%s,%s)", e.code, next.text);
+        next.code = fmt("(%s,%s)", e.code, next.code);
+        next.effect |= e.effect;
+        e = next;
+    }
+    need("}");
+    if (*prefix) {
+        if (e.text) e.text = fmt("(%s%s)", prefix, e.text);
+        e.code = fmt("(%s%s)", prefix, e.code);
+        e.effect = true;
+    }
+    locals = scope;
+    return e;
 }
 
 static Expr conditional(void) {
@@ -170,15 +337,15 @@ static Expr conditional(void) {
         return chosen;
     }
     Expr test = expression(1);
-    need("{");
-    Expr yes = expression(1);
-    need("}"); need("else");
-    Expr no;
-    if (eat("if")) no = conditional();
-    else { need("{"); no = expression(1); need("}"); }
+    Expr yes = expression_block();
+    need("else");
+    Expr no = eat("if") ? conditional() : expression_block();
+    yes = adapt(yes, no.type);
+    no = adapt(no, yes.type);
     Type *type = yes.type == nil ? no.type : yes.type;
+    char *text = yes.text && no.text ? fmt("((%s)?(%s):(%s))", test.code, yes.text, no.text) : NULL;
     return (Expr){type, fmt("((%s)?(%s):(%s))", test.code, yes.code, no.code),
-                  test.effect || yes.effect || no.effect};
+                  test.effect || yes.effect || no.effect, text};
 }
 
 static Expr constructor(Type *t, char *name) {
@@ -194,10 +361,11 @@ static Expr constructor(Type *t, char *name) {
     if (!t->payload) return value(t, tag->code);
     if (!tag->type) return value(t, fmt("((%s){.tag=%s})", t->c, tag->code));
     need("(");
-    Expr e = expression(1);
+    Expr e = adapt(expression(1), tag->type);
     need(")");
     e.code = fmt("((%s){.tag=%s,.data.v_%s=%s})", t->c, tag->code, name, e.code);
     e.type = t;
+    e.text = NULL;
     return e;
 }
 
@@ -211,6 +379,15 @@ static Expr atom(void) {
     if (eat("false")) return value(boolean, "0");
     unsigned char c = *tok->text;
     if (isdigit(c) || c == '"' || c == 39 || c == 96) return literal(take());
+    if (eat("offset_of")) {
+        need("(");
+        Type *t = parse_type();
+        need(",");
+        Binding *field = find(t->fields, identifier());
+        if (!field || !t->record || t->sum) fail(prev, "expected a record field");
+        need(")");
+        return value(word, fmt("((int64_t)offsetof(%s, %s))", t->c, field->code));
+    }
     if (eat("size_of") || eat("zeroed")) {
         bool size = eq(prev->text, "size_of");
         need("(");
@@ -219,6 +396,7 @@ static Expr atom(void) {
         if (size) return value(word, fmt("((int64_t)sizeof(%s))", t->c));
         return value(t, t->element ? "{0}" : fmt("((%s){0})", t->c));
     }
+    if (tok->next && eq(tok->next->text, "(") && eat("format")) return formatted();
     if (eat("syscall")) {
         need("(");
         Type *t = NEW(Type);
@@ -229,12 +407,14 @@ static Expr atom(void) {
         need("(");
         Expr data = expression(1);
         need(")");
+        data = adapt(data, slice(byte));
+        if (data.type == slice(byte)) return data;
         if (data.type != pointer(byte)) fail(prev, "expected a byte pointer for str");
         Type *t = slice(byte);
         char *prefix = "";
         char *s = save(data, &prefix);
         return (Expr){t, fmt("(%s(%s){%s,(int64_t)strlen((const char *)%s)})", prefix, t->c, s, s),
-                      data.effect};
+                      data.effect, NULL};
     }
     if (eat("slice_from")) {
         need("(");
@@ -247,7 +427,7 @@ static Expr atom(void) {
         char *prefix = "";
         if (data.effect || len.effect) data.code = save(data, &prefix);
         return (Expr){t, fmt("(%s(%s){%s,%s})", prefix, t->c, data.code, len.code),
-                      data.effect || len.effect};
+                      data.effect || len.effect, NULL};
     }
     Binding *b = resolve();
     if (b->variant) return constructor(b->type, b->name);
@@ -277,17 +457,20 @@ static Expr atom(void) {
             if (!b || b->is_type) fail(prev, "no local for field %s", name);
             v = value(b->type, b->code);
         }
-        char *stored = save(v, &prefix);
+        Binding *field = find(b->type->fields, name);
+        if (!field) fail(prev, "unknown record field %s", name);
+        char *stored = save(adapt(v, field->type), &prefix);
         fields = fmt("%s.f_%s=%s,", fields, name, stored);
         if (!eat(",")) { need("}"); break; }
     }
-    return (Expr){b->type, fmt("(%s(%s){%s})", prefix, b->code, fields), true};
+    return (Expr){b->type, fmt("(%s(%s){%s})", prefix, b->code, fields), true, NULL};
 }
 
 static Expr unary(void) {
     if (eat("&") || eat("*") || eat("-") || eat("!") || eat("~")) {
         char *op = prev->text;
         Expr e = unary();
+        e.text = NULL;
         if (*op == '&') e.type = pointer(e.type);
         if (*op == '*') {
             if (!e.type->base) fail(prev, "dereference of non-pointer");
@@ -313,6 +496,7 @@ static Expr unary(void) {
             e.code = fmt("((%s)%s%s)", e.code, e.type->base ? "->" : ".", field->code);
             e.type = field->type;
         } else if (same_line() && eat("[")) {
+            e.text = NULL;
             Expr i = eq(tok->text, "..") ? value(word, "0") : expression(1);
             char *prefix = "";
             if (eat("..")) {
@@ -385,7 +569,7 @@ static Expr record_comparison(Expr a, Expr b, char *op) {
         same = fmt("%s && %s.%s == %s.%s", same, x, f->code, y, f->code);
     }
     return (Expr){boolean, fmt("(%s%s(%s))", prefix, *op == '!' ? "!" : "", same),
-                  a.effect || b.effect};
+                  a.effect || b.effect, NULL};
 }
 
 Expr expression(int min) {
@@ -395,15 +579,31 @@ Expr expression(int min) {
         if (p < min) break;
         char *op = take();
         if (p == 10) {
+            e.text = NULL;
             e.type = parse_type();
             e.code = fmt("((%s)(%s))", e.type->c, e.code);
             continue;
         }
         Expr b = expression(p+1);
+        if (p == 3 && (e.type == slice(byte) || b.type == slice(byte))) {
+            e = adapt(e, slice(byte));
+            b = adapt(b, slice(byte));
+            if (e.type != b.type || (!eq(op, "==") && !eq(op, "!=")))
+                fail(prev, "expected a byte string comparison");
+            char *prefix = "";
+            char *x = save(e, &prefix);
+            char *y = save(b, &prefix);
+            char *test = fmt("%s.len==%s.len && (!%s.len || !memcmp(%s.data,%s.data,%s.len))",
+                             x, y, x, x, y, x);
+            e = (Expr){boolean, fmt("(%s%s(%s))", prefix, *op == '!' ? "!" : "", test),
+                       e.effect || b.effect, NULL};
+            continue;
+        }
         if (p == 3 && e.type->record && !e.type->sum) {
             e = record_comparison(e, b, op);
             continue;
         }
+        e.text = NULL;
         char *prefix = "";
         if (p > 2 && (e.effect || b.effect)) e.code = save(e, &prefix);
         e.effect |= b.effect;

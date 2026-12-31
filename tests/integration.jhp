@@ -1,38 +1,92 @@
-import "../testing/translator.jhp" { cc, translator }
+import "../testing/translator.jhp" { cc, translator, execute }
 import std.task { Context, getenv, run, write }
 import std.testing { expect_command, exact, includes, AnyOutput }
+import std.string { to_c }
+import std.text { starts_with }
+import libjihoop.platform { os_file_info, OS_REGULAR }
+
+fn source(ctx: *Context) -> str {
+    let checkout = getenv(ctx, "JIHOOP_SOURCE")
+    if checkout == "" { return format(ctx.mem, f"{ctx.root}/../jihoop") }
+    if starts_with(checkout, "/") { return checkout }
+    format(ctx.mem, f"{ctx.root}/{checkout}")
+}
 
 // Confirm that every source used by the compiler fits the translator subset.
 pub fn test_source(ctx: *Context) {
-    let checkout = getenv(ctx, "JIHOOP_SOURCE")
-    let dir = if checkout == "" { "../jihoop" } else { checkout }
+    let dir = source(ctx)
     let c = format(ctx.mem, f"{ctx.tmp}/compiler.c")
     run(ctx, [translator(ctx), format(ctx.mem, f"{dir}/compiler/main.jhp"), c])
     run(ctx, [cc(ctx), "-std=c11", "-fsyntax-only", "-Werror=return-type", "-Isrc", c])
 }
 
-// Compare both native seeds without running either candidate
-pub fn test_compiler(ctx: *Context) {
-    ctx.timeout_ms = 120000
-    expect_command(ctx, ["./verify"], 0, includes("aarch64 matches"), exact(""))
+// Use the compiler's arena and evaluate formatting holes once, in order.
+pub fn test_format(ctx: *Context) {
+    let dir = source(ctx)
+    run(ctx, ["ln", "-s", format(ctx.mem, f"{dir}/lib"), format(ctx.mem, f"{ctx.tmp}/lib")])
+    let path = format(ctx.mem, f"{ctx.tmp}/format.jhp")
+    write(ctx, path, `import "lib/std/arena.jhp" { arena, release }
+
+fn step(n: *i64) -> i64 {
+    *n += 1
+    *n
 }
 
-// Reject a different executable even in a valid gzip stream
-pub fn test_mismatch(ctx: *Context) {
-    write(ctx, format(ctx.mem, f"{ctx.tmp}/jihoop-x86_64-linux"), "different")
-    expect_command(ctx, ["gzip", format(ctx.mem, f"{ctx.tmp}/jihoop-x86_64-linux")],
-        0, AnyOutput, AnyOutput)
-    ctx.timeout_ms = 120000
-    expect_command(ctx, ["./verify", "../jihoop", ctx.tmp],
+fn main(argc: i64, argv: **u8) -> i64 {
+    let mem = arena()
+    defer release(mem)
+    var i = 0
+    let text: str = "a\0b"
+    let result = format(mem, f"{{{step(&i)}}} {text} {step(&i)}")
+    if i != 2 || result != "{1} a\0b 2" { return 1 }
+    return 0
+}`)
+    execute(ctx, path)
+}
+
+// Compare both native seeds without running either candidate.
+pub fn test_compiler(ctx: *Context) {
+    ctx.timeout_ms = 300000
+    expect_command(ctx, ["./verify", source(ctx)], 0, includes("aarch64 matches"), exact(""))
+}
+
+// Reject a different executable in an uncompressed source checkout.
+pub fn test_raw_mismatch(ctx: *Context) {
+    let dir = source(ctx)
+    for tree in ["compiler", "lib", "proof"] {
+        run(ctx, ["cp", "-R", format(ctx.mem, f"{dir}/{tree}"), ctx.tmp])
+    }
+    run(ctx, ["mkdir", format(ctx.mem, f"{ctx.tmp}/bootstrap")])
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/bootstrap/jihoop-x86_64-linux"), "different")
+    ctx.timeout_ms = 300000
+    expect_command(ctx, ["./verify", ctx.tmp],
         1, AnyOutput, includes("x86_64 compiler differs"))
 }
 
-// Reject a different Wasm compiler after both native comparisons
+// Reject a different executable even in a valid gzip stream.
+pub fn test_mismatch(ctx: *Context) {
+    write(ctx, format(ctx.mem, f"{ctx.tmp}/jihoop-x86_64-linux"), "different")
+    run(ctx, ["gzip", format(ctx.mem, f"{ctx.tmp}/jihoop-x86_64-linux")])
+    ctx.timeout_ms = 300000
+    expect_command(ctx, ["./verify", source(ctx), ctx.tmp],
+        1, AnyOutput, includes("x86_64 compiler differs"))
+}
+
+// Reject a different Wasm compiler after both native comparisons.
 pub fn test_wasm(ctx: *Context) {
-    expect_command(ctx, ["cp", "../jihoop/bootstrap/jihoop-x86_64-linux.gz", "../jihoop/bootstrap/jihoop-aarch64-linux.gz", format(ctx.mem, f"{ctx.tmp}/")],
-        0, AnyOutput, AnyOutput)
+    let dir = source(ctx)
+    for arch in ["x86_64", "aarch64"] {
+        let seed = format(ctx.mem, f"{dir}/bootstrap/jihoop-{arch}-linux")
+        if os_file_info(to_c(ctx.mem, seed), false).kind == OS_REGULAR {
+            let path = format(ctx.mem, f"{ctx.tmp}/jihoop-{arch}-linux")
+            run(ctx, ["cp", seed, path])
+            run(ctx, ["gzip", path])
+        } else {
+            run(ctx, ["cp", format(ctx.mem, f"{seed}.gz"), ctx.tmp])
+        }
+    }
     write(ctx, format(ctx.mem, f"{ctx.tmp}/jihoop.wasm"), "different")
-    ctx.timeout_ms = 120000
-    expect_command(ctx, ["./verify", "../jihoop", ctx.tmp],
+    ctx.timeout_ms = 300000
+    expect_command(ctx, ["./verify", dir, ctx.tmp],
         1, AnyOutput, includes("wasm32 compiler differs"))
 }

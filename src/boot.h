@@ -12,7 +12,7 @@ typedef struct Module Module;
 typedef struct Binding Binding;
 typedef struct Type Type;
 typedef struct Decl Decl;
-typedef struct { Type *type; char *code; bool effect; } Expr;
+typedef struct { Type *type; char *code; bool effect; char *text; } Expr;
 
 struct Token {
     char *text, *file;
@@ -36,9 +36,9 @@ struct Binding {
 struct Type {
     char *c;
     Type *ptr, *base, *element, *result, *slice, *item;
-    Binding *fields;
+    Binding *fields, *params;
     Decl *record;
-    bool sum, payload;
+    bool sum, payload, callback;
 };
 struct Decl {
     Module *module;
@@ -53,7 +53,7 @@ struct Decl {
 
 extern Token *tok, *prev;
 extern Module *mod;
-extern Binding *locals;
+extern Binding *locals, *capture_scope, *captures;
 extern Type *word, *byte, *boolean, *nothing, *natural, *nil;
 extern int serial;
 extern Type *return_type;
@@ -70,6 +70,7 @@ void need(const char *s);
 char *identifier(void);
 bool same_line(void);
 Token *lex(char *path);
+Token *tokens(char *path, unsigned char *p, int line);
 Binding *find(Binding *list, char *name);
 Binding *bind(Binding **list, char *name, Type *type, char *code);
 Binding *resolve(void);
@@ -80,6 +81,7 @@ void layout(Decl *d);
 Binding *specialize(Decl *d, Type *arg, Type *arg2);
 Binding *applied(Binding *b);
 Expr expression(int min);
+Expr adapt(Expr e, Type *target);
 Token *after_block(Token *open);
 void function(Decl *d);
 #endif

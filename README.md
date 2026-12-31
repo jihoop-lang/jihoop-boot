@@ -4,13 +4,14 @@
 
 Build the Jihoop compiler from its current source using a system C compiler.
 This checkout covers the [language subset](docs/translator.md) used by
-Jihoop 0.26.0, including the range analysis and UTF-8 decoder.
+Jihoop 0.30.0, including the interactive prompt, Jihoox image layout and
+native extraction of checked programs.
 It needs no Jihoo, Jihoop binary, generated parser, or Git history.
 
 ## Compare the seeds
 
-Use x86-64 Linux, GCC or Clang with C11 and libc headers, a POSIX shell,
-gzip and standard Linux utilities. Put the matching Jihoop source checkout
+Use x86-64 Linux, GCC or Clang with C11 and libc headers, a POSIX shell
+and standard Linux utilities. Put the matching Jihoop source checkout
 beside this directory. From here, run
 
 ```sh
@@ -23,6 +24,10 @@ executable. The [verifier](verify) copies only the compiler, libraries and
 proof source trees to a private temporary directory. It prints a digest of
 each matching executable and returns nonzero on any failure. Changes to
 the compiler since the seeds were cut may legitimately change the bytes.
+
+For each CPU the verifier reads `bootstrap/jihoop-x86_64-linux` or
+`bootstrap/jihoop-aarch64-linux` directly. If the file is absent, it reads
+the older `.gz` archive. Only compressed inputs need gzip.
 
 To verify compiler-only release files, pass both the matching source checkout
 and a directory containing `jihoop-x86_64-linux.gz`, `jihoop-aarch64-linux.gz`
@@ -83,13 +88,14 @@ It omits general type checking and bounds checks. It evaluates pure
 strings stays literal. Unsupported input may fail or produce incorrect C.
 
 For development tests, use [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install)
-or later. The `integration/source` test translates the compiler in
-`../jihoop` or `JIHOOP_SOURCE` and checks the result with the C compiler.
-The other integration checks need a sibling checkout with matching seeds.
+or later. The integration tests use `../jihoop` by default. Set
+`JIHOOP_SOURCE` to use another checkout. The `source` test checks the
+generated C, and `format` exercises the source library's arena. The
+comparison tests need a matching source and seed pair.
 Run `./verify` directly for independent verification.
 
 ```sh
 jihoop build
-jihoop test unit errors integration/source
-jihoop test integration/compiler integration/mismatch integration/wasm
+jihoop test unit errors integration/source integration/format
+jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
 ```

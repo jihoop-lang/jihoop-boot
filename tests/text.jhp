@@ -1,0 +1,22 @@
+struct Title { text: str }
+const LABEL: str = "a\0b"
+
+fn select(full: bool) -> str {
+    if full { "a\0b" } else { "a" }
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    let title = Title { text: "a\0b" }
+    if title.text != LABEL || select(true) != "a\0b" || select(false) == LABEL { return 1 }
+    let text: str = if argc == 1 { "a\0b" } else { "other" }
+    if text.len != 3 || str(text[..]) != LABEL { return 2 }
+    var total = 0
+    for i, ch in text { total += i * (ch as i64) }
+    if total != 196 { return 3 }
+    let high = 255u8
+    if high as i64 != 255 { return 4 }
+    for i, label in ["a", "ab", "abc"] {
+        if label.len != i + 1 { return 5 }
+    }
+    return 0
+}

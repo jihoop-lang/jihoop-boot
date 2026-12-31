@@ -30,6 +30,10 @@ for target in $targets; do
     (cd "$work" && JIHOOP_LIB="$work/lib" ./stage0 build --offline -O3 --target "$target" compiler/main.jhp -o rebuilt)
     if [ "$target" = wasm32 ]; then
         candidate="$candidates/jihoop.wasm"
+    elif [ "$#" -lt 2 ] && [ -f "$candidates/jihoop-$target-linux" ]; then
+        # A source checkout can ship a directly executable seed. Release
+        # directories and older source checkouts still use .gz archives.
+        candidate="$candidates/jihoop-$target-linux"
     else
         candidate="$work/candidate"
         gzip -dc "$candidates/jihoop-$target-linux.gz" > "$candidate"

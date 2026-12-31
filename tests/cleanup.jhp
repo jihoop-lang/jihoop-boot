@@ -1,0 +1,23 @@
+fn release(p: *i64) {
+    *p += 1
+}
+
+fn copy(p: *i64, early: bool) -> i64 {
+    defer release(p)
+    if early { return *p }
+    *p * 10
+}
+
+fn finish(p: *i64) {
+    defer release(p)
+    *p += 2
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var n = 7
+    if copy(&n, true) != 7 || n != 8 { return 1 }
+    if copy(&n, false) != 80 || n != 9 { return 2 }
+    finish(&n)
+    if n != 12 { return 3 }
+    return 0
+}

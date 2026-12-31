@@ -3,7 +3,7 @@
 
 Module *mod;
 FILE *bodies;
-Binding *locals;
+Binding *locals, *capture_scope, *captures;
 Type *word, *byte, *boolean, *nothing, *natural, *nil;
 static Module *modules;
 static Binding *builtins;
@@ -29,6 +29,15 @@ Binding *resolve(void) {
     Token *site = tok;
     char *name = identifier();
     Binding *b = find(locals, name);
+    if (!b && capture_scope) {
+        Binding *outer = find(capture_scope, name);
+        if (outer) {
+            if (outer->is_type || !outer->type->c || outer->type->element)
+                fail(site, "expected a scalar or record capture");
+            bind(&captures, name, outer->type, outer->code);
+            b = bind(&locals, name, outer->type, fmt("env->c_%s", name));
+        }
+    }
     if (!b) b = find(mod->names, name);
     if (!b) b = find(builtins, name);
     if (b && b->alias) {
@@ -82,6 +91,33 @@ Binding *applied(Binding *b) {
     return specialize(b->generic, a, second);
 }
 
+// A comptime callback may forward its immutable captures through several
+// prompt helpers. Reuse the descriptor for each concrete call signature.
+static Type *callback(bool captures) {
+    static Binding *signatures;
+    need("(");
+    char *params = "";
+    Type *t = type(NULL);
+    while (!eat(")")) {
+        Type *arg = parse_type();
+        bind(&t->params, NULL, arg, NULL);
+        params = fmt("%s%s%s", params, *params ? "," : "", arg->c);
+        if (!eat(",")) { need(")"); break; }
+    }
+    t->result = eat("->") ? parse_type() : nothing;
+    t->callback = captures;
+    char *key = fmt("%s(%s)%d", t->result->c, params, captures);
+    Binding *old = find(signatures, key);
+    if (old) return old->type;
+    t->c = fmt("Callback%d", ++serial);
+    bind(&signatures, key, t, t->c);
+    if (captures)
+        printf("typedef struct { %s (*call)(void*%s%s); void *env; } %s;\n",
+               t->result->c, *params ? "," : "", params, t->c);
+    else printf("typedef %s (*%s)(%s);\n", t->result->c, t->c, *params ? params : "void");
+    return t;
+}
+
 Type *parse_type(void) {
     if (eat("[")) {
         if (eat("var")) { need("]"); return slice(parse_type()); }
@@ -95,19 +131,7 @@ Type *parse_type(void) {
         return a;
     }
     if (eat("*")) return pointer(parse_type());
-    if (eat("fn")) {
-        need("(");
-        char *params = "";
-        while (!eat(")")) {
-            Type *arg = parse_type();
-            params = fmt("%s%s%s", params, *params ? "," : "", arg->c);
-            if (!eat(",")) { need(")"); break; }
-        }
-        Type *t = type(fmt("Callback%d", ++serial));
-        t->result = eat("->") ? parse_type() : nothing;
-        printf("typedef %s (*%s)(%s);\n", t->result->c, t->c, *params ? params : "void");
-        return t;
-    }
+    if (eat("fn")) return callback(false);
     Binding *b = resolve();
     if (!b->is_type) fail(prev, "expected type, got %s", b->name);
     return applied(b)->type;
@@ -158,6 +182,21 @@ static void scan(char *path, int depth) {
                     if (!eat(",")) { need("}"); break; }
                 }
             }
+            continue;
+        }
+        // Signatures and conformance are compile-time metadata. The actual
+        // functions and record layouts come from the imported implementation.
+        if (eq(kind, "signature")) {
+            identifier();
+            Token *end = after_block(tok);
+            while (tok != end) take();
+            continue;
+        }
+        if (eq(kind, "implements")) {
+            identifier();
+            need("for");
+            Binding *driver = find(mod->names, identifier());
+            if (!driver || !driver->alias) fail(prev, "expected an imported implementation");
             continue;
         }
         Decl *d = NEW(Decl);
@@ -294,6 +333,7 @@ void layout(Decl *d) {
         need("{");
         char *fields = "";
         while (!eat("}")) {
+            eat("private");
             char *name = identifier();
             need(":");
             Type *t = parse_type();
@@ -317,9 +357,11 @@ static void signature(Decl *d) {
     parameters(d);
     char *params = "";
     while (!eat(")")) {
+        bool comptime = eat("comptime");
         char *name = identifier();
         need(":");
-        Type *t = parse_type();
+        if (comptime) need("fn");
+        Type *t = comptime ? callback(true) : parse_type();
         char *code = fmt("v_%s", name);
         bind(&locals, name, t, code);
         params = fmt("%s%s%s %s", params, *params ? ", " : "", t->c, code);
@@ -327,9 +369,20 @@ static void signature(Decl *d) {
     }
     Type *ret = eat("->") ? parse_type() : nothing;
     d->name->type->result = ret;
-    d->signature = fmt("%s %s(%s)", ret->c, d->name->code, *params ? params : "void");
-    d->params = locals;
+    // C returns arrays inside a wrapper. The caller extracts the field.
+    char *result = ret->c;
+    if (ret->element) {
+        result = fmt("Result_%s", ret->c);
+        printf("typedef struct { %s items; } %s;\n", ret->c, result);
+    }
+    d->signature = fmt("%s %s(%s)", result, d->name->code, *params ? params : "void");
+    d->name->type->params = d->params = locals;
     locals = NULL;
+    // The JX layout contract is checked by Jihoop. No code is emitted.
+    if (ret->element && eat("ensures")) {
+        if (tok == d->body) fail(tok, "empty postcondition");
+        while (tok != d->body) take();
+    }
     if (tok != d->body) fail(tok, "unsupported function signature");
 }
 
@@ -393,6 +446,7 @@ int main(int argc, char **argv) {
     bind(&builtins, "__jihoop_syscall6", sys, "boot_syscall");
     bind(&builtins, "__jihoop_exit", quit, "_exit");
     puts("#include \"runtime.h\"");
+    bind(&builtins, "str", slice(byte), NULL)->is_type = true;
     Module *root = load(argv[1]);
     for (Decl *d = first; d; d = d->next) {
         mod = d->module;
@@ -400,7 +454,7 @@ int main(int argc, char **argv) {
             tok = d->start;
             if (eat(":")) d->name->type = parse_type();
             need("=");
-            Expr e = expression(1);
+            Expr e = adapt(expression(1), d->name->type);
             if (same_line() && tok->next) fail(tok, "invalid constant");
             printf("#define %s (%s)\n", d->name->code, e.code);
         }

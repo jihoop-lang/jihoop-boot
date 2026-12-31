@@ -3,14 +3,14 @@
 [사용 설명서](https://jihoop-lang.github.io/jihoop-boot/ko/) · [English](README.md)
 
 시스템 C 컴파일러로 현재 Jihoop 컴파일러 소스를 빌드합니다.
-현재 소스는 Jihoop 0.26.0 컴파일러의 범위 분석기와 UTF-8 디코더가 사용하는
-[문법](docs/ko/translator.md)을 지원합니다.
+Jihoop 0.30.0의 대화형 프롬프트, Jihoox 이미지 배치와 검증된 프로그램의
+네이티브 코드 생성에 필요한 [문법](docs/ko/translator.md)을 지원합니다.
 Jihoo, Jihoop 실행 파일, 미리 생성한 파서, Git 이력 없이 동작합니다.
 
 ## 시드 비교하기
 
-x86-64 리눅스에서 C11을 지원하는 GCC 또는 Clang, libc 헤더, POSIX 셸,
-gzip과 일반적인 리눅스 유틸리티를 준비하세요. 이 저장소 옆에 시드와 같은
+x86-64 리눅스에서 C11을 지원하는 GCC 또는 Clang, libc 헤더, POSIX 셸과
+일반적인 리눅스 유틸리티를 준비하세요. 이 저장소 옆에 시드와 같은
 버전의 Jihoop 소스를 두고 이 디렉터리에서 실행합니다.
 
 ```sh
@@ -23,6 +23,10 @@ CC=clang ./verify ../jihoop
 디렉터리만 전용 임시 디렉터리에 복사합니다. 일치한 실행 파일의 해시를
 출력하고 오류가 생기면 0이 아닌 상태로 종료합니다. 시드를 만든 뒤
 컴파일러 소스가 바뀌었다면 정상적인 변경으로도 결과가 달라질 수 있습니다.
+
+검증 스크립트는 CPU에 따라 `bootstrap/jihoop-x86_64-linux` 또는
+`bootstrap/jihoop-aarch64-linux`를 직접 읽습니다. 파일이 없으면 이전
+버전의 `.gz` 파일을 읽습니다. 압축된 파일을 검사할 때만 gzip이 필요합니다.
 
 컴파일러 전용 릴리스를 검증할 때는 해당 소스와 `jihoop-x86_64-linux.gz`,
 `jihoop-aarch64-linux.gz`, `jihoop.wasm`이 있는 디렉터리를 함께 지정하세요.
@@ -81,12 +85,14 @@ Jihoop 자체 코드 생성기와 시작 코드를 사용합니다.
 지원하지 않는 입력은 변환에 실패하거나 잘못된 C 코드를 만들 수 있습니다.
 
 개발용 테스트에는 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 사용하세요.
-`integration/source`는 `../jihoop` 또는 `JIHOOP_SOURCE`에 있는 컴파일러
-소스를 변환하고 C 컴파일러로 검사합니다. 나머지 통합 테스트에는 소스와
-시드가 일치하는 이웃 저장소가 필요합니다. 독립 검증은 `./verify`로 직접 수행합니다.
+통합 테스트는 기본적으로 `../jihoop`을 사용합니다. 다른 소스를 쓰려면
+`JIHOOP_SOURCE`를 지정하세요. `source`는 생성한 C 코드를 검사하고
+`format`은 해당 소스의 아레나를 사용해 문자열을 만듭니다. 비교 테스트에는
+버전이 일치하는 소스와 시드가 필요합니다. 독립 검증은 `./verify`로 직접
+수행합니다.
 
 ```sh
 jihoop build
-jihoop test unit errors integration/source
-jihoop test integration/compiler integration/mismatch integration/wasm
+jihoop test unit errors integration/source integration/format
+jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
 ```

@@ -18,7 +18,27 @@ importing scope. The original `join` must be public. For a process argument
 array like `var args = ["rm", "--", null]`, the first value determines the element
 type, so `&args[0]` still has type `**u8` when the last entry is null.
 
-## Jihoop 0.26.0
+## Jihoop 0.30.0
+
+The translator implements the subset needed to build the compiler.
+
+- The terminal driver uses `signature`, `implements` and private fields.
+  Layout follows the imported records. Interface checks and access control
+  belong to Jihoop. Completion callbacks pass their captured values and
+  typed arguments to a generated C function. The prompt defers one direct
+  release of a pointer in the outer function block. The return value is
+  saved before cleanup.
+- Counted `str` literals preserve embedded zeroes. Equality compares lengths
+  and bytes. Indexed loops visit slices or arrays in order. Compiler output
+  uses `format(mem, f"...")` with the source arena's append operations,
+  including escaped braces, integers, C strings and counted text.
+- The Jihoox launch record uses `offset_of`. The image layout function
+  returns a fixed array by value. Its `ensures` contract is erased here.
+  The independent translation does not certify the contract.
+- The assembler can use a local binding or a sequence of expressions in
+  a conditional arm. Only the selected arm runs.
+
+## Earlier compiler sources
 
 The translator handles the following constructs used by the compiler and
 its imports. Functions have typed parameters and an explicit result type
@@ -57,13 +77,14 @@ when they return a value.
 ## Check the translator
 
 For development tests, use [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install)
-or later. The `integration/source` test translates the compiler in
-`../jihoop` or `JIHOOP_SOURCE` and checks the result with the C compiler.
-The other integration checks need a sibling checkout with matching seeds.
+or later. The integration tests use `../jihoop` by default. Set
+`JIHOOP_SOURCE` to use another checkout. The `source` test checks the
+generated C, and `format` exercises the source library's arena. The
+comparison tests need a matching source and seed pair.
 Run `./verify` directly for independent verification.
 
 ```sh
 jihoop build
-jihoop test unit errors integration/source
-jihoop test integration/compiler integration/mismatch integration/wasm
+jihoop test unit errors integration/source integration/format
+jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
 ```

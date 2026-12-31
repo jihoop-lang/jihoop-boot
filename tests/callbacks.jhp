@@ -1,0 +1,28 @@
+import "items.jhp" as driver
+
+signature Driver {
+    type Item
+    fn double(n: i64) -> i64
+}
+implements Driver for driver
+
+struct Mode {
+    private saved: driver.Item
+    suffix: str
+}
+
+fn invoke(n: i64, comptime f: fn(i64) -> i64) -> i64 { f(n) }
+fn forward(n: i64, comptime f: fn(i64) -> i64) -> i64 { invoke(n, f) }
+fn choose(word: str, comptime pred: fn(str, i64) -> bool) -> bool { pred(word, word.len) }
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var mode = zeroed(Mode)
+    mode.suffix = "a\0b"
+    let saved = mode
+    let base = driver.double(10)
+    if forward(2, fn n => n + base + saved.suffix.len) != 25 { return 1 }
+    if !choose("a\0b", fn(text, n) => text == saved.suffix && n == 3) { return 2 }
+    if choose("a\0c", fn(text, n) => text == saved.suffix && n == 3) { return 3 }
+    if offset_of(Mode, suffix) != 16 { return 4 }
+    return 0
+}

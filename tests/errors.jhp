@@ -94,3 +94,38 @@ fn main(argc: i64, argv: **u8) -> i64 {
 }`)
     expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("record comparison needs scalar fields"))
 }
+
+// Require a real imported module for a signature implementation.
+pub fn test_driver(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.jhp")
+    write(ctx, path, `signature Driver { type Item }
+implements Driver for missing`)
+    expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("bad.jhp:2: expected an imported implementation"))
+}
+
+// Reject a callback that omits a required argument.
+pub fn test_callback(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.jhp")
+    write(ctx, path, `fn apply(x: i64, comptime f: fn(i64, i64) -> i64) -> i64 { f(x, x) }
+fn main(argc: i64, argv: **u8) -> i64 { apply(1, fn x => x + argc) }`)
+    expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("bad.jhp:2: missing callback parameter"))
+}
+
+// Reject nested cleanup rather than running it at the wrong exit.
+pub fn test_cleanup(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.jhp")
+    write(ctx, path, `fn release(p: *i64) { *p += 1 }
+fn main(argc: i64, argv: **u8) -> i64 {
+    if argc == 1 { defer release(&argc) }
+    0
+}`)
+    expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("bad.jhp:3: unsupported defer scope"))
+}
+
+// Require an existing field for offset_of.
+pub fn test_offset(ctx: *Context) {
+    let path = format(ctx.mem, f"{ctx.tmp}/bad.jhp")
+    write(ctx, path, `struct Header { a: i64 }
+fn main(argc: i64, argv: **u8) -> i64 { offset_of(Header, b) }`)
+    expect_command(ctx, [translator(ctx), path], 1, AnyOutput, includes("bad.jhp:2: expected a record field"))
+}

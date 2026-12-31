@@ -1,6 +1,6 @@
 # Compare the bundled seeds
 
-Use x86-64 Linux, GCC or Clang with C11 and libc headers, a POSIX shell and gzip. Review both source trees. Place matching Jihoop sources beside jihoop-boot. Run inside jihoop-boot on an isolated host for unfamiliar code.
+Use x86-64 Linux, GCC or Clang with C11 and libc headers, a POSIX shell and standard Linux utilities. Only compressed seeds need gzip. Review both source trees. Place matching Jihoop sources beside jihoop-boot. Run inside jihoop-boot on an isolated host for unfamiliar code.
 
 ```sh
 ./verify ../jihoop

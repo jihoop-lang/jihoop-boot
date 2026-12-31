@@ -1,6 +1,7 @@
 // Development-only helpers. The independent verifier runs cc directly.
 import std.task { Context, getenv, run }
 import std.string { to_c }
+import std.testing { expect_command, exact, AnyOutput }
 import libjihoop.platform { os_file_info, OS_REGULAR }
 
 pub fn cc(ctx: *Context) -> str {
@@ -18,4 +19,13 @@ pub fn translator(ctx: *Context) -> str {
     let path = format(ctx.mem, f"{ctx.work}/jihoop-boot")
     if os_file_info(to_c(ctx.mem, path), false).kind != OS_REGULAR { compile(ctx, path) }
     path
+}
+
+pub fn execute(ctx: *Context, source: str) {
+    let c = format(ctx.mem, f"{ctx.tmp}/program.c")
+    let bin = format(ctx.mem, f"{ctx.tmp}/program")
+    expect_command(ctx, [translator(ctx), source, c], 0, exact(""), exact(""))
+    expect_command(ctx, [cc(ctx), "-std=c11", "-O2", "-fno-strict-aliasing", "-Isrc", c, "-o", bin],
+        0, AnyOutput, exact(""))
+    expect_command(ctx, [bin], 0, exact(""), exact(""))
 }

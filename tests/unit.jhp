@@ -1,15 +1,5 @@
-import "../testing/translator.jhp" { cc, translator }
+import "../testing/translator.jhp" { execute }
 import std.task { Context }
-import std.testing { expect_command, exact, AnyOutput }
-
-fn execute(ctx: *Context, source: str) {
-    let c = format(ctx.mem, f"{ctx.tmp}/program.c")
-    let bin = format(ctx.mem, f"{ctx.tmp}/program")
-    expect_command(ctx, [translator(ctx), source, c], 0, exact(""), exact(""))
-    expect_command(ctx, [cc(ctx), "-std=c11", "-O2", "-fno-strict-aliasing", "-Isrc", c, "-o", bin],
-        0, AnyOutput, exact(""))
-    expect_command(ctx, [bin], 0, exact(""), exact(""))
-}
 
 // Preserve effects across arguments, branches and loops
 pub fn test_order(ctx: *Context) {
@@ -94,4 +84,24 @@ pub fn test_byte_length(ctx: *Context) {
 // Preserve the final non-returning call in a function with a result.
 pub fn test_exit(ctx: *Context) {
     execute(ctx, "tests/exit.jhp")
+}
+
+// Forward typed callbacks and copy their captures through a driver interface.
+pub fn test_callbacks(ctx: *Context) {
+    execute(ctx, "tests/callbacks.jhp")
+}
+
+// Preserve array results and evaluate only the selected expression block.
+pub fn test_layout(ctx: *Context) {
+    execute(ctx, "tests/layout.jhp")
+}
+
+// Release a saved pointer after evaluating an early or final return value.
+pub fn test_cleanup(ctx: *Context) {
+    execute(ctx, "tests/cleanup.jhp")
+}
+
+// Compare counted strings with embedded zeros and visit every byte in order.
+pub fn test_text(ctx: *Context) {
+    execute(ctx, "tests/text.jhp")
 }
