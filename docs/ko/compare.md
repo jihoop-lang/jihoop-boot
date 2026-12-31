@@ -31,3 +31,14 @@ CC=clang ./verify ../jihoop
 ```sh
 ./verify ../jihoop /path/to/release
 ```
+
+다섯 대상의 컴파일러를 한 번에 비교하려면 압축하지 않은
+`jihoop-x86_64-linux`, `jihoop-aarch64-linux`, `jihoop-x86_64-windows.exe`,
+`jihoop-aarch64-macos`, `jihoop.wasm`을 같은 디렉터리에 두세요.
+`--all`은 다섯 파일이 모두 있는지 먼저 확인하고 각 대상을 다시 빌드해
+바이트 단위로 비교합니다. x86-64 Linux에서 비교 대상 파일을 실행하지
+않고 모든 대상의 검증을 마칠 수 있습니다.
+
+```sh
+./verify --all ../jihoop ../jihoop/out/candidates
+```

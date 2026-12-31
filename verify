@@ -1,13 +1,42 @@
 #!/bin/sh
 # Rebuild from source with a system C compiler. Never execute the candidates.
 set -eu
-if [ "$#" -gt 2 ]; then
+all=false
+if [ "${1-}" = "--all" ]; then
+    all=true
+    shift
+fi
+if [ "$#" -gt 2 ] || { [ "$all" = true ] && [ "$#" -ne 2 ]; }; then
     echo "usage: $0 [JIHOOP_SOURCE [RELEASE_DIRECTORY]]" >&2
+    echo "       $0 --all JIHOOP_SOURCE CANDIDATE_DIRECTORY" >&2
     exit 2
 fi
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 source_dir=$(CDPATH='' cd "${1:-"$here/../jihoop"}" && pwd)
 candidates=$(CDPATH='' cd "${2:-"$source_dir/bootstrap"}" && pwd)
+# Raw cross-target candidates have explicit platform suffixes. Check the
+# entire set before starting a five-target rebuild.
+filename() {
+    case "$1" in
+        x86_64-windows) echo "jihoop-$1.exe" ;;
+        wasm32) echo "jihoop.wasm" ;;
+        *) echo "jihoop-$1" ;;
+    esac
+}
+targets="x86_64 aarch64"
+if [ "$all" = true ]; then
+    targets="x86_64-linux aarch64-linux x86_64-windows aarch64-macos wasm32"
+    for target in $targets; do
+        file="$candidates/$(filename "$target")"
+        if [ ! -f "$file" ]; then
+            echo "missing candidate: $file" >&2
+            exit 1
+        fi
+    done
+elif [ "$#" -eq 2 ]; then
+    targets="$targets wasm32"
+fi
+
 cc=${CC:-cc}
 umask 077
 work=$(mktemp -d "${TMPDIR:-/tmp}/jihoop-boot.XXXXXXXX")
@@ -22,14 +51,12 @@ cp -R "$source_dir/compiler" "$source_dir/lib" "$source_dir/proof" "$work/"
 "$cc" -std=c11 -O0 -fno-strict-aliasing -Werror=return-type -I"$here/src" \
     "$work/compiler.c" -o "$work/stage0"
 
-targets="x86_64 aarch64"
-if [ "$#" -eq 2 ]; then targets="$targets wasm32"; fi
 for target in $targets; do
     # The verifier recognizes allocation contracts in the selected library.
     # Use the private source copy even when the caller has another installation.
     (cd "$work" && JIHOOP_LIB="$work/lib" ./stage0 build --offline -O3 --target "$target" compiler/main.jhp -o rebuilt)
-    if [ "$target" = wasm32 ]; then
-        candidate="$candidates/jihoop.wasm"
+    if [ "$all" = true ] || [ "$target" = wasm32 ]; then
+        candidate="$candidates/$(filename "$target")"
     elif [ "$#" -lt 2 ] && [ -f "$candidates/jihoop-$target-linux" ]; then
         # A source checkout can ship a directly executable seed. Release
         # directories and older source checkouts still use .gz archives.

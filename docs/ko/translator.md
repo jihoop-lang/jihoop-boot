@@ -79,6 +79,9 @@
 
 ```sh
 jihoop build
-jihoop test unit errors integration/source integration/format
+jihoop test unit errors integration/source integration/format integration/incomplete_set
 jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
 ```
+
+다섯 실행 파일을 모두 `out/candidates`에 준비한 소스에서는
+`jihoop test integration/all_targets`도 실행할 수 있습니다.

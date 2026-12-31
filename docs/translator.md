@@ -85,6 +85,9 @@ Run `./verify` directly for independent verification.
 
 ```sh
 jihoop build
-jihoop test unit errors integration/source integration/format
+jihoop test unit errors integration/source integration/format integration/incomplete_set
 jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
 ```
+
+Run `jihoop test integration/all_targets` with all five executables in the
+source checkout's `out/candidates` directory.

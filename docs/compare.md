@@ -31,3 +31,14 @@ binaries first. The check covers executable bytes, excluding gzip metadata.
 ```sh
 ./verify ../jihoop /path/to/release
 ```
+
+To compare all five targets in one run, put the uncompressed
+`jihoop-x86_64-linux`, `jihoop-aarch64-linux`, `jihoop-x86_64-windows.exe`,
+`jihoop-aarch64-macos` and `jihoop.wasm` in a single directory. The
+`--all` mode requires all five files before rebuilding each target and
+comparing every byte. The entire check runs on x86-64 Linux without
+executing any of the candidates.
+
+```sh
+./verify --all ../jihoop ../jihoop/out/candidates
+```

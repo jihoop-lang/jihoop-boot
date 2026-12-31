@@ -37,6 +37,17 @@ CC=clang ./verify ../jihoop
 ./verify ../jihoop /path/to/release
 ```
 
+다섯 대상의 컴파일러를 한 번에 비교하려면 압축하지 않은
+`jihoop-x86_64-linux`, `jihoop-aarch64-linux`, `jihoop-x86_64-windows.exe`,
+`jihoop-aarch64-macos`, `jihoop.wasm`을 같은 디렉터리에 두세요.
+`--all`은 다섯 파일이 모두 있는지 먼저 확인하고 각 대상을 다시 빌드해
+바이트 단위로 비교합니다. x86-64 Linux에서 비교 대상 파일을 실행하지
+않고 모든 대상의 검증을 마칠 수 있습니다.
+
+```sh
+./verify --all ../jihoop ../jihoop/out/candidates
+```
+
 ## 시드 없이 빌드하기
 
 중간 C 코드와 새 컴파일러를 보관하려면 이 디렉터리에서 실행하세요.
@@ -93,6 +104,9 @@ Jihoop 자체 코드 생성기와 시작 코드를 사용합니다.
 
 ```sh
 jihoop build
-jihoop test unit errors integration/source integration/format
+jihoop test unit errors integration/source integration/format integration/incomplete_set
 jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
 ```
+
+다섯 실행 파일을 모두 `out/candidates`에 준비한 소스에서는
+`jihoop test integration/all_targets`도 실행할 수 있습니다.

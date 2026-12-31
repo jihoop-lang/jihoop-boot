@@ -2,5 +2,5 @@ import std.ci { Context, jihoop }
 
 // Exercise the C translator and check it accepts the current compiler source.
 pub fn ci(ctx: *Context) {
-    jihoop(ctx, ["test", "--offline", "unit", "errors", "integration/source", "integration/format"])
+    jihoop(ctx, ["test", "--offline", "unit", "errors", "integration/source", "integration/format", "integration/incomplete_set"])
 }

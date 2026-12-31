@@ -90,3 +90,25 @@ pub fn test_wasm(ctx: *Context) {
     expect_command(ctx, ["./verify", dir, ctx.tmp],
         1, AnyOutput, includes("wasm32 compiler differs"))
 }
+
+// Require each of the five raw files before building the independent compiler.
+pub fn test_incomplete_set(ctx: *Context) {
+    let dir = source(ctx)
+    expect_command(ctx, ["./verify", "--all", dir], 2, AnyOutput, includes("--all JIHOOP_SOURCE"))
+    for file in ["jihoop-x86_64-linux", "jihoop-aarch64-linux", "jihoop-x86_64-windows.exe",
+        "jihoop-aarch64-macos", "jihoop.wasm"] {
+        let path = format(ctx.mem, f"{ctx.tmp}/{file}")
+        expect_command(ctx, ["./verify", "--all", dir, ctx.tmp], 1, AnyOutput,
+            includes(format(ctx.mem, f"missing candidate: {path}")))
+        write(ctx, path, "placeholder")
+    }
+}
+
+// Compare both Linux compilers, Windows, macOS and WASI as raw executables.
+pub fn test_all_targets(ctx: *Context) {
+    let dir = source(ctx)
+    let candidates = format(ctx.mem, f"{dir}/out/candidates")
+    ctx.timeout_ms = 480000
+    expect_command(ctx, ["./verify", "--all", dir, candidates],
+        0, includes("wasm32 matches"), exact(""))
+}
