@@ -27,10 +27,11 @@ struct Module {
 };
 struct Binding {
     char *name, *code, *text;
-    Type *type;
+    Type *type, *second;
     Module *alias;
     Decl *generic;
-    bool exported, is_type, variant;
+    char *variant;
+    bool exported, is_type;
     Binding *next;
 };
 struct Type {
@@ -77,11 +78,18 @@ Binding *resolve(void);
 Type *pointer(Type *base);
 Type *slice(Type *item);
 Type *parse_type(void);
+Type *callback_type(Type *fn, bool captures);
 void layout(Decl *d);
 Binding *specialize(Decl *d, Type *arg, Type *arg2);
 Binding *applied(Binding *b);
 Expr expression(int min);
+Expr expression_block(void);
+Expr typed_expression(Type *target);
+int type_branch(void);
+Expr type_arm(void);
+void skip_block(void);
 Expr adapt(Expr e, Type *target);
+Expr propagate(Expr e);
 Token *after_block(Token *open);
 void function(Decl *d);
 #endif

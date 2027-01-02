@@ -3,9 +3,9 @@
 [Manual](https://jihoop-lang.github.io/jihoop-boot/) · [Korean](README.ko.md)
 
 Build the Jihoop compiler from its current source using a system C compiler.
-This checkout covers the [language subset](docs/translator.md) used by
-Jihoop 0.30.0, including the interactive prompt, Jihoox image layout and
-native extraction of checked programs.
+The [translator](docs/translator.md) targets the compiler on
+[Jihoop main](https://github.com/jihoop-lang/jihoop/tree/main), including
+the regular expression library, interactive prompt and Jihoox image layout.
 It needs no Jihoo, Jihoop binary, generated parser, or Git history.
 
 ## Compare the seeds
@@ -98,18 +98,24 @@ It omits general type checking and bounds checks. It evaluates pure
 `comptime` calls at runtime. Assembly in the compiler's embedded startup
 strings stays literal. Unsupported input may fail or produce incorrect C.
 
-For development tests, use [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install)
-or later. The integration tests use `../jihoop` by default. Set
-`JIHOOP_SOURCE` to use another checkout. The `source` test checks the
-generated C, and `format` exercises the source library's arena. The
-comparison tests need a matching source and seed pair.
-Run `./verify` directly for independent verification.
+Use [Jihoop main](https://github.com/jihoop-lang/jihoop/tree/main) for
+development. Put its `out` directory on `PATH`. The integration tests read
+`../jihoop` by default. Set `JIHOOP_SOURCE` to use another checkout.
+The CI command runs the unit and diagnostic tests, checks the generated C
+and exercises formatting with the compiler's arena.
 
 ```sh
-jihoop build
-jihoop test unit errors integration/source integration/format integration/incomplete_set
-jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
+jihoop build --offline
+jihoop ci --offline
 ```
 
-Run `jihoop test integration/all_targets` with all five executables in the
+For seed comparisons, use a revision matching the candidate binaries.
+Run `./verify` directly for independent verification. To test the verifier
+with matching and deliberately mismatched inputs, run
+
+```sh
+jihoop test --offline integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
+```
+
+Run `jihoop test --offline integration/all_targets` with all five executables in the
 source checkout's `out/candidates` directory.

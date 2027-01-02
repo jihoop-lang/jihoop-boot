@@ -36,6 +36,16 @@ pub fn test_variants(ctx: *Context) {
     execute(ctx, "tests/variants.jhp")
 }
 
+// Preserve verified bodies and propagate errors across different success types.
+pub fn test_flow(ctx: *Context) {
+    execute(ctx, "tests/flow.jhp")
+}
+
+// Iterate a copy, clean up on each exit and match a two-value constructor.
+pub fn test_cursor(ctx: *Context) {
+    execute(ctx, "tests/cursor.jhp")
+}
+
 // Slice a typed view and update the original storage through a prefix
 pub fn test_slices(ctx: *Context) {
     execute(ctx, "tests/slices.jhp")

@@ -1,4 +1,7 @@
 struct Step { site: *i64, slot: i64, subtract: bool }
+struct Key { steps: []i64, prior: i64 }
+
+fn same(comptime T: type, a: T, b: T, equal: fn(T, T) -> bool) -> bool { equal(a, b) }
 
 fn advance(s: *Step) -> Step {
     s.slot += 1
@@ -20,5 +23,12 @@ fn main(argc: i64, argv: **u8) -> i64 {
     s = saved
     s.site = null
     if s == saved { return 6 }
+    let a = [0, 42]
+    let b = [0, 42, 7]
+    let key = Key { steps: a[..], prior: 1 }
+    let copy = Key { steps: b[..2], prior: 1 }
+    if !same(key, copy, fn(left, right) => left == right) { return 7 }
+    if key == Key { steps: b[..], prior: 1 } { return 8 }
+    if key == Key { steps: b[1..], prior: 1 } { return 9 }
     return 0
 }

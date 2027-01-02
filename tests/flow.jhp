@@ -1,0 +1,45 @@
+import "input.jhp" { Result, Ok, Err as Error, Problem, Failed, read }
+
+pub verified fn advance(n: i64) -> i64
+    requires n >= 0 && n < 42
+    ensures result > n
+    ensures result <= 42
+{
+    n + 1
+}
+
+fn check(count: *i64) -> Result(bool, Problem) {
+    let n = read(count)?
+    Ok(n == 4)
+}
+
+fn result_or(comptime T: type, comptime E: type, value: Result(T, E), fallback: T) -> T {
+    match value {
+        Ok(x) => x
+        Error(_) => fallback
+    }
+}
+
+fn positive(count: *i64) -> bool {
+    let n = match read(count) {
+        Error(_) => { return false }
+        Ok(value) => value
+    }
+    n > 0
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var count = 1
+    if check(&count) |> result_or(false) { return 1 }
+    match check(&count) {
+        Error(e) => match e {
+            Failed(code) => { if code != advance(41) { return 2 } }
+            _ => return 3
+        }
+        Ok(_) => return 4
+    }
+    if !(check(&count) |> result_or(false)) || count != 4 { return 5 }
+    count = 2
+    if positive(&count) || !positive(&count) || count != 4 { return 6 }
+    return 0
+}

@@ -11,6 +11,12 @@ fn pack(xs: []i64, suffix: str) -> i64 {
 
 fn first(text: *u8) -> u8 { text[0] }
 
+fn lengths(parts: []str) -> i64 {
+    var total = 0
+    for part in parts { total = 10 * total + part.len }
+    total
+}
+
 fn main(argc: i64, argv: **u8) -> i64 {
     var i = 0
     let suffix = if number(&i) == 1 { "a\0b" } else { "other" }
@@ -18,5 +24,6 @@ fn main(argc: i64, argv: **u8) -> i64 {
     if i != 4 { return 2 }
     let label = if argc == 1 { "first" } else { "second" }
     if pack([42], label) != 425 || first(label) != 'f' { return 3 }
+    if lengths(["x", suffix, label]) != 135 { return 4 }
     return 0
 }

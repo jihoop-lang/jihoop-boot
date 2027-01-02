@@ -18,26 +18,40 @@ importing scope. The original `join` must be public. For a process argument
 array like `var args = ["rm", "--", null]`, the first value determines the element
 type, so `&args[0]` still has type `**u8` when the last entry is null.
 
-## Jihoop 0.30.0
+## Current compiler
 
-The translator implements the subset needed to build the compiler.
+The translator targets the constructs used by Jihoop main. The following
+examples come from the compiler and standard library in Jihoop 0.35.0.
 
+- A `verified fn` emits the function body. Jihoop checks `requires` and
+  `ensures` clauses. The C translator omits them and provides no proof.
+- Regex instructions use cases such as `Class(*Range, bool)`. A `match`,
+  `if let` or `while let` pattern can bind individual values or discard
+  them with `_`. A local binding can take its value from a `match` arm.
+- In `let n = read(count)?`, a failure returns early with the original
+  error even if the caller returns a different success type. The JSON
+  reader passes a result to a generic function with `|> result_or(-1)`.
+- A `for` loop over a cursor calls `next` on a copy until it gets `None`.
+  Inclusive integer ranges such as `low..=high` visit the upper endpoint.
+  A chained comparison like `0 <= cp < 128` evaluates the middle operand once.
+- A function or loop body can defer direct calls taking a single pointer.
+  The translator saves the argument at each `defer` and evaluates the
+  return value before cleanup. A loop release also runs on `break` and
+  `continue` while the function's cleanup waits until return.
 - The terminal driver uses `signature`, `implements` and private fields.
   Layout follows the imported records. Interface checks and access control
   belong to Jihoop. Completion callbacks pass their captured values and
-  typed arguments to a generated C function. The prompt defers one direct
-  release of a pointer in the outer function block. The return value is
-  saved before cleanup.
+  typed arguments to a generated C function. A lambda without captures
+  can provide an ordinary function pointer, as in map key comparisons.
 - Counted `str` literals preserve embedded zeroes. Equality compares lengths
   and bytes. Indexed loops visit slices or arrays in order. A local
   constant string keeps its pointer and byte count after a branch.
-- Native code fragments borrow short `[]i64` arguments such as `[x, y]`.
+- Native code and proof fragments borrow short `[]i64` or `[]str` arguments.
   Each element is evaluated once in order. Earlier revisions using
   `format(mem, f"...")` append escaped braces, integers, C strings and
   counted text with the source arena.
 - The Jihoox launch record uses `offset_of`. The image layout function
-  returns a fixed array by value. Its `ensures` contract is erased here.
-  The independent translation does not certify the contract.
+  returns a fixed array by value.
 - The assembler can use a local binding or a sequence of expressions in
   a conditional arm. Only the selected arm runs.
 
@@ -69,8 +83,9 @@ when they return a value.
 - In `ElfPosition { offset, address: value }`, `offset` reads the local
   binding of the same name. The memory checker compares records such as
   `LifeStep` with `==` and `!=`. The translator saves both operands in order
-  and compares scalar fields, ignoring padding. Nested records, arrays
-  and slices as fields are outside this comparison subset.
+  and compares scalar fields, ignoring padding. For slices of integers or
+  pointers it compares lengths and elements. Nested records and array
+  fields are outside this comparison subset.
 - A case of `Option(T)` or `Result(T, E)` carries at most one value. The
   function's result type determines the types of generic constructors.
   A nested `match` can bind that value in a qualified case such as
@@ -79,18 +94,24 @@ when they return a value.
 
 ## Check the translator
 
-For development tests, use [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install)
-or later. The integration tests use `../jihoop` by default. Set
-`JIHOOP_SOURCE` to use another checkout. The `source` test checks the
-generated C, and `format` exercises the source library's arena. The
-comparison tests need a matching source and seed pair.
-Run `./verify` directly for independent verification.
+Use [Jihoop main](https://github.com/jihoop-lang/jihoop/tree/main) for
+development. Put its `out` directory on `PATH`. The integration tests read
+`../jihoop` by default. Set `JIHOOP_SOURCE` to use another checkout.
+The CI command runs the unit and diagnostic tests, checks the generated C
+and exercises formatting with the compiler's arena.
 
 ```sh
-jihoop build
-jihoop test unit errors integration/source integration/format integration/incomplete_set
-jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
+jihoop build --offline
+jihoop ci --offline
 ```
 
-Run `jihoop test integration/all_targets` with all five executables in the
+For seed comparisons, use a revision matching the candidate binaries.
+Run `./verify` directly for independent verification. To test the verifier
+with matching and deliberately mismatched inputs, run
+
+```sh
+jihoop test --offline integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
+```
+
+Run `jihoop test --offline integration/all_targets` with all five executables in the
 source checkout's `out/candidates` directory.

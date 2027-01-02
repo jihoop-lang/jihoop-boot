@@ -18,24 +18,38 @@
 `var args = ["rm", "--", null]`의 원소 타입은 첫 값으로 정합니다. 마지막 값이
 `null`이어도 `&args[0]`의 타입은 `**u8`입니다.
 
-## Jihoop 0.30.0
+## 현재 컴파일러
 
-변환기는 컴파일러 빌드에 필요한 문법을 지원합니다.
+변환기는 Jihoop main의 컴파일러 빌드에 필요한 문법을 지원합니다.
+다음은 Jihoop 0.35.0 컴파일러와 표준 라이브러리에서 가져온 예입니다.
 
+- `verified fn`에서는 함수 본문을 변환합니다. `requires`와 `ensures` 계약은
+  Jihoop이 검사합니다. C 변환기는 계약을 생략하며 증명을 생성하지 않습니다.
+- 정규식 명령에는 `Class(*Range, bool)`처럼 값을 두 개 담는 생성자가 있습니다.
+  `match`, `if let`, `while let`에서 각 값을 꺼내거나 `_`로 무시할 수 있습니다.
+  지역 변수를 초기화할 때 `match`에서 선택한 분기의 값을 쓸 수도 있습니다.
+- `let n = read(count)?`에서 호출이 실패하면 성공 값의 타입이 달라도 원래
+  오류를 담아 즉시 반환합니다. JSON 파서는 `|> result_or(-1)`로 결과를
+  제네릭 함수에 넘깁니다.
+- 커서를 순회하는 `for`는 `None`이 나올 때까지 커서의 복사본에 `next`를 호출합니다.
+  `low..=high`처럼 닫힌 정수 구간은 끝값까지 방문합니다.
+  `0 <= cp < 128`처럼 비교를 이어 쓸 때는 가운데 피연산자를 한 번만 평가합니다.
+- 함수나 루프의 본문에서 포인터 하나를 받는 직접 호출을 `defer`로 미룰 수 있습니다.
+  인수는 `defer`에서 저장하고 반환값은 정리 작업 전에 계산합니다.
+  `break`나 `continue`에서는 루프의 정리 작업을 실행하고 함수의 정리 작업은
+  반환할 때 실행합니다.
 - 터미널 드라이버는 `signature`, `implements`와 비공개 필드를 사용합니다.
   메모리 배치는 가져온 레코드를 따릅니다. 인터페이스 검사와 접근 제어는
   Jihoop이 담당합니다. 자동 완성 콜백은 캡처한 값과 인수를 생성한 C 함수에
-  전달합니다. 프롬프트는 함수의 가장 바깥 블록에서 포인터를 해제하는 호출
-  하나를 `defer`로 미룹니다. 반환할 값을 저장한 뒤 포인터를 해제합니다.
+  전달합니다. 맵의 키를 비교할 때처럼 캡처가 없는 람다는 일반 함수 포인터로 전달합니다.
 - 길이가 있는 `str` 리터럴 안의 널 바이트를 보존합니다. 문자열을 비교할 때는
   길이와 바이트를 검사합니다. 인덱스가 있는 루프는 슬라이스나 배열을 순서대로
   순회합니다. 분기에서 선택한 지역 문자열 상수는 포인터와 길이를 보존합니다.
-- 네이티브 코드 조각을 만들 때는 `[x, y]`처럼 짧은 `[]i64` 인수를 빌립니다.
+- 네이티브 코드와 증명 조각을 만들 때는 짧은 `[]i64` 또는 `[]str` 인수를 빌립니다.
   각 원소를 순서대로 한 번씩 평가합니다. 이전 버전에서 쓰던 `format(mem, f"...")`은
   소스의 아레나에 중괄호, 정수, C 문자열과 길이가 있는 문자열을 차례로 추가합니다.
 - Jihoox의 실행 정보 레코드는 `offset_of`를 사용합니다. 이미지 배치 함수는
-  고정 배열을 값으로 돌려줍니다. 변환 과정에서 `ensures` 계약은 지웁니다.
-  독립 변환기가 계약을 검증하지는 않습니다.
+  고정 배열을 값으로 돌려줍니다.
 - 어셈블러의 조건식 분기 안에 지역 변수나 여러 식을 쓸 수 있습니다.
   선택한 분기만 실행됩니다.
 
@@ -64,7 +78,8 @@
 - `ElfPosition { offset, address: value }`의 `offset`은 같은 이름의 지역 변수에서
   값을 읽습니다. 메모리 검사기는 `LifeStep` 같은 레코드를 `==`, `!=`로 비교합니다.
   변환기는 양쪽 피연산자를 순서대로 저장한 뒤 패딩을 제외한 스칼라 필드를 비교합니다.
-  레코드, 배열, 슬라이스를 필드로 가진 레코드의 비교는 지원하지 않습니다.
+  정수나 포인터의 슬라이스는 길이와 각 원소를 비교합니다.
+  레코드나 배열을 필드로 가진 레코드의 비교는 지원하지 않습니다.
 - `Option(T)`와 `Result(T, E)`의 각 경우는 값을 하나까지 담습니다. 함수의 반환
   타입에 따라 제네릭 생성자의 타입이 정해집니다. 중첩한 `match`에서
   `input.Err(e)`처럼 모듈 이름을 붙여 값을 꺼내거나 `_`로 무시할 수 있습니다.
@@ -72,18 +87,24 @@
 
 ## 변환기 검사
 
-개발용 테스트에는 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 사용하세요.
-통합 테스트는 기본적으로 `../jihoop`을 사용합니다. 다른 소스를 쓰려면
-`JIHOOP_SOURCE`를 지정하세요. `source`는 생성한 C 코드를 검사하고
-`format`은 해당 소스의 아레나를 사용해 문자열을 만듭니다. 비교 테스트에는
-버전이 일치하는 소스와 시드가 필요합니다. 독립 검증은 `./verify`로 직접
-수행합니다.
+개발용 테스트에는 [Jihoop main](https://github.com/jihoop-lang/jihoop/tree/main)을
+빌드하고 `out` 디렉터리를 `PATH`에 추가하세요. 통합 테스트는 기본적으로
+`../jihoop`을 사용합니다. 다른 소스를 쓰려면 `JIHOOP_SOURCE`를 지정하세요.
+CI 명령은 단위 테스트와 오류 진단 테스트를 실행하고 생성한 C 코드를 검사합니다.
+컴파일러의 아레나를 사용한 문자열 형식화도 확인합니다.
 
 ```sh
-jihoop build
-jihoop test unit errors integration/source integration/format integration/incomplete_set
-jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
+jihoop build --offline
+jihoop ci --offline
+```
+
+시드를 비교할 때는 검증 대상과 일치하는 버전의 소스가 필요합니다.
+독립 검증은 `./verify`로 직접 수행합니다. 일치하는 입력과 일부러 바꾼 입력을
+사용해 검증 스크립트를 테스트하려면 다음 명령을 실행하세요.
+
+```sh
+jihoop test --offline integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
 ```
 
 다섯 실행 파일을 모두 `out/candidates`에 준비한 소스에서는
-`jihoop test integration/all_targets`도 실행할 수 있습니다.
+`jihoop test --offline integration/all_targets`도 실행할 수 있습니다.

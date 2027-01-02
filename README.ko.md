@@ -3,8 +3,8 @@
 [사용 설명서](https://jihoop-lang.github.io/jihoop-boot/ko/) · [English](README.md)
 
 시스템 C 컴파일러로 현재 Jihoop 컴파일러 소스를 빌드합니다.
-Jihoop 0.30.0의 대화형 프롬프트, Jihoox 이미지 배치와 검증된 프로그램의
-네이티브 코드 생성에 필요한 [문법](docs/ko/translator.md)을 지원합니다.
+[변환기](docs/ko/translator.md)는 [Jihoop main](https://github.com/jihoop-lang/jihoop/tree/main)의
+컴파일러와 정규식 라이브러리, 대화형 프롬프트, Jihoox 이미지 배치에 쓰이는 문법을 지원합니다.
 Jihoo, Jihoop 실행 파일, 미리 생성한 파서, Git 이력 없이 동작합니다.
 
 ## 시드 비교하기
@@ -95,18 +95,24 @@ Jihoop 자체 코드 생성기와 시작 코드를 사용합니다.
 실행 시 평가하며 내장 시작 코드 문자열의 어셈블리는 그대로 보존합니다.
 지원하지 않는 입력은 변환에 실패하거나 잘못된 C 코드를 만들 수 있습니다.
 
-개발용 테스트에는 [Jihoop 0.26.0](https://jihoop-lang.github.io/jihoop/#install) 이상을 사용하세요.
-통합 테스트는 기본적으로 `../jihoop`을 사용합니다. 다른 소스를 쓰려면
-`JIHOOP_SOURCE`를 지정하세요. `source`는 생성한 C 코드를 검사하고
-`format`은 해당 소스의 아레나를 사용해 문자열을 만듭니다. 비교 테스트에는
-버전이 일치하는 소스와 시드가 필요합니다. 독립 검증은 `./verify`로 직접
-수행합니다.
+개발용 테스트에는 [Jihoop main](https://github.com/jihoop-lang/jihoop/tree/main)을
+빌드하고 `out` 디렉터리를 `PATH`에 추가하세요. 통합 테스트는 기본적으로
+`../jihoop`을 사용합니다. 다른 소스를 쓰려면 `JIHOOP_SOURCE`를 지정하세요.
+CI 명령은 단위 테스트와 오류 진단 테스트를 실행하고 생성한 C 코드를 검사합니다.
+컴파일러의 아레나를 사용한 문자열 형식화도 확인합니다.
 
 ```sh
-jihoop build
-jihoop test unit errors integration/source integration/format integration/incomplete_set
-jihoop test integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
+jihoop build --offline
+jihoop ci --offline
+```
+
+시드를 비교할 때는 검증 대상과 일치하는 버전의 소스가 필요합니다.
+독립 검증은 `./verify`로 직접 수행합니다. 일치하는 입력과 일부러 바꾼 입력을
+사용해 검증 스크립트를 테스트하려면 다음 명령을 실행하세요.
+
+```sh
+jihoop test --offline integration/compiler integration/raw_mismatch integration/mismatch integration/wasm
 ```
 
 다섯 실행 파일을 모두 `out/candidates`에 준비한 소스에서는
-`jihoop test integration/all_targets`도 실행할 수 있습니다.
+`jihoop test --offline integration/all_targets`도 실행할 수 있습니다.

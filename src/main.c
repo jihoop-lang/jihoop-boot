@@ -91,24 +91,20 @@ Binding *applied(Binding *b) {
     return specialize(b->generic, a, second);
 }
 
-// A comptime callback may forward its immutable captures through several
-// prompt helpers. Reuse the descriptor for each concrete call signature.
-static Type *callback(bool captures) {
+// Named functions used as values and explicit callback parameters can
+// share the same C function pointer declaration.
+Type *callback_type(Type *fn, bool captures) {
     static Binding *signatures;
-    need("(");
     char *params = "";
-    Type *t = type(NULL);
-    while (!eat(")")) {
-        Type *arg = parse_type();
-        bind(&t->params, NULL, arg, NULL);
-        params = fmt("%s%s%s", params, *params ? "," : "", arg->c);
-        if (!eat(",")) { need(")"); break; }
-    }
-    t->result = eat("->") ? parse_type() : nothing;
-    t->callback = captures;
-    char *key = fmt("%s(%s)%d", t->result->c, params, captures);
+    for (Binding *p = fn->params; p && !p->is_type; p = p->next)
+        params = fmt("%s%s%s", p->type->c, *params ? "," : "", params);
+    char *key = fmt("%s(%s)%d", fn->result->c, params, captures);
     Binding *old = find(signatures, key);
     if (old) return old->type;
+    Type *t = type(NULL);
+    t->params = fn->params;
+    t->result = fn->result;
+    t->callback = captures;
     t->c = fmt("Callback%d", ++serial);
     bind(&signatures, key, t, t->c);
     if (captures)
@@ -116,6 +112,17 @@ static Type *callback(bool captures) {
                t->result->c, *params ? "," : "", params, t->c);
     else printf("typedef %s (*%s)(%s);\n", t->result->c, t->c, *params ? params : "void");
     return t;
+}
+
+static Type *callback(bool captures) {
+    Type fn = {0};
+    need("(");
+    while (!eat(")")) {
+        bind(&fn.params, NULL, parse_type(), NULL);
+        if (!eat(",")) { need(")"); break; }
+    }
+    fn.result = eat("->") ? parse_type() : nothing;
+    return callback_type(&fn, captures);
 }
 
 Type *parse_type(void) {
@@ -160,6 +167,7 @@ static void scan(char *path, int depth) {
     tok = lex(path);
     while (tok->next) {
         bool pub = eat("pub");
+        if (eat("verified") && !eq(tok->text, "fn")) fail(tok, "expected fn after verified");
         Token *site = tok;
         char *kind = take();
         if (eq(kind, "include") || eq(kind, "import")) {
@@ -230,11 +238,16 @@ static void scan(char *path, int depth) {
                 need("=");
                 do {
                     Binding *tag = bind(&mod->names, identifier(), b->type, NULL);
-                    tag->variant = true;
+                    tag->variant = tag->name;
                     tag->exported = pub;
                     if (eat("(")) {
                         b->type->payload = true;
-                        identifier(); need(")");
+                        int level = 1;
+                        while (level) {
+                            if (eat("(")) level++;
+                            else if (eat(")")) level--;
+                            else take();
+                        }
                     }
                 } while (eat("|"));
                 if (!b->type->payload) b->type->c = "int64_t";
@@ -247,7 +260,10 @@ static void scan(char *path, int depth) {
             if (eat("comptime")) {
                 b->generic = d;
                 d->param = identifier();
-                need(":"); need("type"); need(",");
+                need(":"); need("type");
+                // Input and regex helpers infer T from the source argument.
+                if (eat("=")) { need("*"); identifier(); }
+                need(",");
                 if (eat("comptime")) {
                     d->param2 = identifier();
                     need(":"); need("type"); need(",");
@@ -297,21 +313,24 @@ static void parameters(Decl *d) {
 }
 
 // Nullary cases use only the tag. The compiler also uses sums with
-// one value per case, such as Result(T, E) and Option(T).
+// one or two values per case, such as Result(T, E) and regex character classes.
 static void variants(Type *sum) {
     need("=");
     int index = 0;
     char *fields = "";
     do {
         char *name = identifier();
-        Type *payload = NULL;
+        Binding *tag = bind(&sum->fields, name, NULL, fmt("%d", index++));
         if (eat("(")) {
-            payload = parse_type();
+            tag->type = parse_type();
+            layout(tag->type->record);
+            if (eat(",")) {
+                tag->second = parse_type();
+                layout(tag->second->record);
+                fields = fmt("%s struct { %s a; %s b; } v_%s;", fields, tag->type->c, tag->second->c, name);
+            } else fields = fmt("%s %s v_%s;", fields, tag->type->c, name);
             need(")");
-            layout(payload->record);
-            fields = fmt("%s %s v_%s;", fields, payload->c, name);
         }
-        bind(&sum->fields, name, payload, fmt("%d", index++));
     } while (eat("|"));
     if (sum->payload)
         printf("struct %s { int64_t tag; union {%s } data; };\n", sum->c, fields);
@@ -378,10 +397,11 @@ static void signature(Decl *d) {
     d->signature = fmt("%s %s(%s)", result, d->name->code, *params ? params : "void");
     d->name->type->params = d->params = locals;
     locals = NULL;
-    // The JX layout contract is checked by Jihoop. No code is emitted.
-    if (ret->element && eat("ensures")) {
-        if (tok == d->body) fail(tok, "empty postcondition");
-        while (tok != d->body) take();
+    // Jihoop checks contracts. The bootstrap translator emits only the body.
+    while (eat("requires") || eat("ensures")) {
+        Token *start = tok;
+        while (tok != d->body && !eq(tok->text, "requires") && !eq(tok->text, "ensures")) take();
+        if (tok == start) fail(tok, "empty function contract");
     }
     if (tok != d->body) fail(tok, "unsupported function signature");
 }

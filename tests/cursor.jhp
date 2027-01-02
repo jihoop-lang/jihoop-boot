@@ -1,0 +1,60 @@
+import "input.jhp" { Option, Some as Found, None as End }
+
+struct Cursor { left: i64 }
+type Step = Item(*Cursor, bool) | Done
+
+fn next(c: *Cursor) -> Option(i64) {
+    if c.left == 0 { return End }
+    c.left -= 1
+    Found(c.left)
+}
+
+fn release(total: *i64) { *total += 1 }
+fn finish(total: *i64) { *total *= 10 }
+
+fn scan(c: Cursor, releases: *i64) -> i64 {
+    defer finish(releases)
+    var sum = 0
+    for i, n in c {
+        defer release(releases)
+        if i == 1 { continue }
+        if n == 0 { break }
+        sum += n
+    }
+    sum + *releases
+}
+
+fn remaining(step: Step) -> i64 {
+    match step {
+        Item(cursor, _) => cursor.left
+        Done => -1
+    }
+}
+
+fn main(argc: i64, argv: **u8) -> i64 {
+    var c = Cursor { left: 4 }
+    var releases = 0
+    if scan(c, &releases) != 8 || releases != 40 { return 1 }
+    let step = Item(&c, true)
+    if remaining(step) != 4 { return 2 }
+    if let Item(cursor, ready) = step {
+        if !ready { return 3 }
+        var sum = 0
+        while let Found(n) = next(cursor) { sum += n }
+        if sum != 6 { return 4 }
+    }
+    if remaining(step) != 0 { return 5 }
+    // A break inside a match exits the enclosing loop.
+    c.left = 2
+    var visits = 0
+    for _ in 0..4 {
+        match next(&c) {
+            Found(_) => {}
+            End => { break }
+        }
+        visits += 1
+    }
+    if visits != 2 { return 6 }
+    if let End = next(&c) { return 0 }
+    return 7
+}

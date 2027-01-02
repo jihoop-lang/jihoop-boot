@@ -6,11 +6,29 @@ static Expr value(Type *type, char *code) {
     return (Expr){type, code, false, NULL};
 }
 
+// A named function passed to a comptime callback needs the same calling
+// convention as a capturing lambda. Its adapter ignores the environment.
+static Expr direct_callback(Type *target, Expr fn) {
+    char *params = "", *args = "";
+    int n = 0, id = ++serial;
+    for (Binding *p = target->params; p; p = p->next) {
+        params = fmt(", %s a%d%s", p->type->c, n, params);
+        args = fmt("a%d%s%s", n++, *args ? "," : "", args);
+    }
+    printf("static %s adapter%d(void *env%s) { (void)env; %s%s(%s); }\n",
+           target->result->c, id, params, target->result == nothing ? "" : "return ", fn.code, args);
+    return value(target, fmt("((%s){adapter%d,NULL})", target->c, id));
+}
+
 // String literals retain both representations until a parameter, result
 // or peer operand selects counted bytes. A zero byte belongs to the text.
 Expr adapt(Expr e, Type *target) {
     if (target == slice(byte) && e.type == pointer(byte) && e.text)
         return (Expr){target, e.text, e.effect, NULL};
+    if (target && e.type->element && e.type->element == target->item && !e.effect)
+        return value(target, fmt("((%s){%s,BOOT_LENGTH(%s)})", target->c, e.code, e.code));
+    if (target && target->callback && !e.type->c && e.type->result)
+        return direct_callback(target, e);
     return e;
 }
 
@@ -25,9 +43,9 @@ static char *save(Expr e, char **prefix) {
     return name;
 }
 
-// One argument supplies both K and V in *Map(K, V). Arena and sorting
-// helpers infer T from a pointer or slice.
-static Binding *infer_types(Decl *d, Expr *args, int n) {
+// One argument supplies both K and V in *Map(K, V). Numeric parsers
+// supply N explicitly, then infer T from the text argument.
+static Binding *infer_types(Decl *d, Expr *args, int n, Type *first) {
     Token *saved = tok, *before = prev;
     tok = d->start;
     Type *a = NULL, *b = NULL;
@@ -45,6 +63,7 @@ static Binding *infer_types(Decl *d, Expr *args, int n) {
             t = t->item;
         }
         char *name = identifier();
+        if (first && d->param2 && eq(name, d->param2)) { a = first; b = t; break; }
         if (eq(name, d->param)) { a = t; break; }
         if (eat("(")) {
             Decl *instance = t->record;
@@ -79,17 +98,17 @@ static bool type_argument(void) {
 // Parameter bindings are stored right to left.
 static Type *parameter(Type *fn, int index) {
     int n = 0;
-    for (Binding *b = fn->params; b; b = b->next) n++;
-    for (Binding *b = fn->params; b; b = b->next)
+    for (Binding *b = fn->params; b && !b->is_type; b = b->next) n++;
+    for (Binding *b = fn->params; b && !b->is_type; b = b->next)
         if (--n == index) return b->type;
     return NULL;
 }
 
-// The completion callbacks use expression lambdas with one or two
-// inferred parameters. Copy captured locals into the calling block.
+// Map and sort callbacks are ordinary function pointers. A comptime
+// callback can also carry immutable locals from the calling block.
 static Expr lambda(Type *t) {
-    if (!t || !t->callback || capture_scope || captures)
-        fail(prev, "expected a comptime callback parameter");
+    if (!t || !t->result || capture_scope || captures)
+        fail(prev, "expected a callback parameter");
     int id = ++serial;
     capture_scope = locals;
     locals = NULL;
@@ -102,7 +121,7 @@ static Expr lambda(Type *t) {
         char *name = identifier();
         char *code = fmt("v_%s", name);
         bind(&locals, name, arg, code);
-        params = fmt("%s, %s %s", params, arg->c, code);
+        params = fmt("%s%s%s %s", params, t->callback || *params ? ", " : "", arg->c, code);
     } while (group && eat(","));
     if (parameter(t, count)) fail(tok, "missing callback parameter");
     if (group) need(")");
@@ -115,6 +134,14 @@ static Expr lambda(Type *t) {
     Expr e = adapt(expression(1), t->result);
     if (ferror(bodies) || fclose(bodies)) fail(prev, "cannot translate callback");
     bodies = outer;
+    locals = capture_scope;
+    capture_scope = NULL;
+    char *ret = t->result == nothing ? "" : "return ";
+    if (!t->callback) {
+        if (captures) fail(prev, "expected a noncapturing callback");
+        printf("static %s lambda%d(%s) {\n%s%s%s;\n}\n", t->result->c, id, params, body, ret, e.code);
+        return value(t, fmt("lambda%d", id));
+    }
     char *fields = "", *values = "";
     for (Binding *b = captures; b; b = b->next) {
         fields = fmt("%s %s c_%s;", fields, b->type->c, b->name);
@@ -122,44 +149,53 @@ static Expr lambda(Type *t) {
     }
     if (!captures) fail(prev, "expected a capturing callback");
     printf("typedef struct {%s } Env%d;\n", fields, id);
-    printf("static %s lambda%d(void *p%s) { Env%d *env = p;\n%sreturn %s;\n}\n",
-           t->result->c, id, params, id, body, e.code);
-    locals = capture_scope;
-    capture_scope = captures = NULL;
+    printf("static %s lambda%d(void *p%s) { Env%d *env = p;\n%s%s%s;\n}\n",
+           t->result->c, id, params, id, body, ret, e.code);
+    captures = NULL;
     return value(t, fmt("((%s){lambda%d,&(Env%d){%s}})", t->c, id, id, values));
 }
 
-// Native emitter fragments borrow short []i64 lists for the duration of
+// Native emitter and proof fragments borrow short lists for the duration of
 // one call. Assign each element at the call site in left-to-right order.
-static Expr word_list(Type *t) {
-    if (!t || t->item != word) fail(prev, "expected an i64 slice parameter");
-    char *name = fmt("numbers%d", ++serial), *prefix = "";
+static Expr list_argument(Type *t) {
+    if (!t || (t->item != word && t->item != slice(byte))) fail(prev, "expected an i64 or str slice parameter");
+    char *name = fmt("args%d", ++serial), *prefix = "";
     int count = 0;
     do {
-        Expr item = expression(1);
-        if (item.type != word) fail(prev, "expected an i64 slice element");
+        Expr item = typed_expression(t->item);
+        if (item.type != t->item)
+            fail(prev, t->item == word ? "expected an i64 slice element" : "expected a str slice element");
         prefix = fmt("%s%s[%d]=%s,", prefix, name, count++, item.code);
     } while (eat(",") && !eq(tok->text, "]"));
     need("]");
-    emit("int64_t %s[%d];\n", name, count);
+    emit("%s %s[%d];\n", t->item->c, name, count);
     return (Expr){t, fmt("(%s(%s){%s,%d})", prefix, t->c, name, count), true, NULL};
 }
 
-static Expr call(Expr callee, bool syscall, Decl *infer) {
+static Expr call(Expr callee, bool syscall, Decl *infer, Expr *piped) {
     char *args = "", *prefix = "";
     Expr list[64];
     int n = 0;
     bool effects = false;
+    if (piped) {
+        list[n++] = *piped;
+        effects = piped->effect;
+    }
     while (!eat(")")) {
         if (n == 64) fail(tok, "too many arguments");
+        if (infer && eq(tok->text, "fn")) {
+            Binding *b = infer_types(infer, list, n, NULL);
+            callee = value(b->type, b->code);
+            infer = NULL;
+        }
         if (eat("fn")) list[n] = lambda(parameter(callee.type, n));
-        else if (eat("[")) list[n] = word_list(parameter(callee.type, n));
-        else list[n] = expression(1);
+        else if (eat("[")) list[n] = list_argument(parameter(callee.type, n));
+        else list[n] = typed_expression(parameter(callee.type, n));
         effects |= list[n++].effect;
         if (!eat(",")) { need(")"); break; }
     }
     if (infer) {
-        Binding *b = infer_types(infer, list, n);
+        Binding *b = infer_types(infer, list, n, NULL);
         callee = value(b->type, b->code);
     }
     if (!callee.type->result) fail(prev, "not a function");
@@ -299,13 +335,13 @@ static Expr formatted(void) {
     return (Expr){t, fmt("(%s(%s){%s->f_data,%s->f_len})", prefix, t->c, id, id), true, NULL};
 }
 
-static void skip_block(void) {
+void skip_block(void) {
     Token *end = after_block(tok);
     while (tok != end) take();
 }
 
 // Inline assembly chooses a width only after parsing its qualifier.
-static Expr expression_block(void) {
+Expr expression_block(void) {
     need("{");
     Binding *scope = locals;
     char *prefix = "";
@@ -317,7 +353,14 @@ static Expr expression_block(void) {
         if (!eat(";") && same_line()) fail(tok, "expected a branch value");
     }
     Expr e = expression(1);
-    while (eat(";")) {
+    while (!eq(tok->text, "}")) {
+        if (same_line() && eat("+=")) {
+            Expr amount = expression(1);
+            if (e.type != word || e.effect) fail(prev, "expected a simple integer destination");
+            e.code = fmt("(%s=(int64_t)((uint64_t)(%s)+(%s)))", e.code, e.code, amount.code);
+            e.effect = true;
+        }
+        if (!eat(";") && same_line()) fail(tok, "expected a branch value");
         Expr next = expression(1);
         if (next.text) next.text = fmt("(%s,%s)", e.code, next.text);
         next.code = fmt("(%s,%s)", e.code, next.code);
@@ -334,23 +377,32 @@ static Expr expression_block(void) {
     return e;
 }
 
+// Only the chosen arm is well typed in a generic specialization.
+int type_branch(void) {
+    if (!eq(tok->text, "comptime") || !tok->next || !tok->next->next ||
+        !eq(tok->next->next->text, "==")) return -1;
+    take();
+    Binding *parameter = find(locals, tok->text);
+    Type *left = parse_type();
+    need("==");
+    Type *right = parse_type();
+    if ((!parameter || !parameter->is_type) && right != pointer(byte))
+        fail(prev, "expected a comptime comparison with *u8 or a type parameter");
+    return left == right;
+}
+
 static Expr conditional(void) {
-    // The UTF-8 decoder selects the length of a pointer or slice. Only
-    // the selected arm is well typed in each specialization.
-    if (eq(tok->text, "comptime") && tok->next && tok->next->next &&
-        eq(tok->next->next->text, "==")) {
-        take();
-        Type *left = parse_type();
-        need("==");
-        Type *right = parse_type();
-        if (right != pointer(byte)) fail(prev, "expected a comptime comparison with *u8");
+    int which = type_branch();
+    if (which != -1) {
         Expr chosen;
-        if (left == right) {
-            need("{"); chosen = expression(1); need("}"); need("else");
+        if (which) {
+            chosen = type_arm();
+            need("else");
             skip_block();
         } else {
             skip_block();
-            need("else"); need("{"); chosen = expression(1); need("}");
+            need("else");
+            chosen = type_arm();
         }
         return chosen;
     }
@@ -366,12 +418,23 @@ static Expr conditional(void) {
                   test.effect || yes.effect || no.effect, text};
 }
 
+static Type *expected;
+
+Expr typed_expression(Type *target) {
+    Type *saved = expected;
+    expected = target;
+    Expr e = adapt(expression(1), target);
+    expected = saved;
+    return e;
+}
+
 static Expr constructor(Type *t, char *name) {
-    // A generic Some or Err is always in a return position in the subset.
+    // Supply the generic arguments from the assignment or return context.
     if (t->record->name->generic) {
-        if (!return_type || !return_type->record || return_type->record->body != t->record->body)
+        Type *result = expected ? expected : return_type;
+        if (!result || !result->record || result->record->body != t->record->body)
             fail(prev, "constructor needs a matching result type");
-        t = return_type;
+        t = result;
     }
     layout(t->record);
     Binding *tag = find(t->fields, name);
@@ -379,9 +442,17 @@ static Expr constructor(Type *t, char *name) {
     if (!t->payload) return value(t, tag->code);
     if (!tag->type) return value(t, fmt("((%s){.tag=%s})", t->c, tag->code));
     need("(");
-    Expr e = adapt(expression(1), tag->type);
+    Expr e = typed_expression(tag->type);
+    char *prefix = "";
+    if (tag->second) {
+        need(",");
+        Expr second = adapt(expression(1), tag->second);
+        if (e.effect || second.effect) e.code = save(e, &prefix);
+        e.code = fmt("{%s,%s}", e.code, second.code);
+        e.effect |= second.effect;
+    }
     need(")");
-    e.code = fmt("((%s){.tag=%s,.data.v_%s=%s})", t->c, tag->code, name, e.code);
+    e.code = fmt("(%s(%s){.tag=%s,.data.v_%s=%s})", prefix, t->c, tag->code, name, e.code);
     e.type = t;
     e.text = NULL;
     return e;
@@ -419,7 +490,7 @@ static Expr atom(void) {
         need("(");
         Type *t = NEW(Type);
         t->result = word;
-        return call(value(t, "boot_syscall"), true, NULL);
+        return call(value(t, "boot_syscall"), true, NULL, NULL);
     }
     if (eat("str")) {
         need("(");
@@ -448,16 +519,24 @@ static Expr atom(void) {
                       data.effect || len.effect, NULL};
     }
     Binding *b = resolve();
-    if (b->variant) return constructor(b->type, b->name);
+    if (b->variant) return constructor(b->type, b->variant);
     if (b->is_type) b = applied(b);
     else if (b->generic) {
         need("(");
-        if (!type_argument()) return call(value(b->type, b->code), false, b->generic);
+        if (!type_argument()) return call(value(b->type, b->code), false, b->generic, NULL);
         Type *a = parse_type(), *second = NULL;
         need(",");
-        if (b->generic->param2) { second = parse_type(); need(","); }
+        if (b->generic->param2) {
+            if (!type_argument()) {
+                Expr first = expression(1);
+                if (!eq(tok->text, ")")) need(",");
+                b = infer_types(b->generic, &first, 1, a);
+                return call(value(b->type, b->code), false, NULL, &first);
+            }
+            second = parse_type(); need(",");
+        }
         b = specialize(b->generic, a, second);
-        return call(value(b->type, b->code), false, NULL);
+        return call(value(b->type, b->code), false, NULL, NULL);
     }
     if (!b->is_type) return (Expr){b->type, b->code, false, b->text};
     if (b->type->sum) {
@@ -479,7 +558,7 @@ static Expr atom(void) {
         if (!field) fail(prev, "unknown record field %s", name);
         char *stored = save(adapt(v, field->type), &prefix);
         fields = fmt("%s.f_%s=%s,", fields, name, stored);
-        if (!eat(",")) { need("}"); break; }
+        if (!eat(",") && same_line()) { need("}"); break; }
     }
     return (Expr){b->type, fmt("(%s(%s){%s})", prefix, b->code, fields), true, NULL};
 }
@@ -551,7 +630,8 @@ static Expr unary(void) {
             if (*prefix) e.code = fmt("(*(%s&(%s[%s])))", prefix, e.code, i.code);
             else e.code = fmt("((%s)[%s])", e.code, i.code);
             e.effect |= i.effect;
-        } else if (same_line() && eat("(")) e = call(e, false, NULL);
+        } else if (same_line() && eat("(")) e = call(e, false, NULL, NULL);
+        else if (same_line() && eat("?")) e = propagate(e);
         else return e;
     }
 }
@@ -571,28 +651,76 @@ static int precedence(char *op) {
     return 0;
 }
 
-// LifeStep and LifeFacts compare scalar fields. Snapshot each operand
-// once in source order and ignore padding, just as Jihoop does.
+// Regex map keys contain integer and pointer slices. Compare their
+// elements, including embedded zeroes, and allow empty null slices.
+static char *slice_eq(Type *t, char *x, char *y) {
+    Type *item = t->item;
+    if (item->record || item->element || item->item)
+        fail(prev, "expected scalar slice elements");
+    return fmt("(%s.len==%s.len && (!%s.len || !memcmp(%s.data,%s.data,%s.len * sizeof(%s))))",
+               x, y, x, x, y, x, item->c);
+}
+
+static char *component_eq(Type *field, char *x, char *y) {
+    if (field->record || field->element) fail(prev, "record comparison needs scalar fields");
+    return field->item ? slice_eq(field, x, y) : fmt("%s == %s", x, y);
+}
+
+// Compare scalar and slice fields. Snapshot operands in source order,
+// ignoring padding and inactive variants.
 static Expr record_comparison(Expr a, Expr b, char *op) {
     Type *t = a.type;
-    if (t != b.type || !eq(t->record->site->text, "struct") ||
+    if (t != b.type || (!t->sum && !eq(t->record->site->text, "struct")) ||
         (!eq(op, "==") && !eq(op, "!="))) fail(prev, "unsupported record comparison");
     char *prefix = "", *same = "1";
     char *x = save(a, &prefix);
     char *y = save(b, &prefix);
+    if (t->sum) same = fmt("%s.tag == %s.tag", x, y);
     for (Binding *f = t->fields; f; f = f->next) {
-        Type *field = f->type;
-        if (field->record || field->element || field->item)
-            fail(prev, "record comparison needs scalar fields");
-        same = fmt("%s && %s.%s == %s.%s", same, x, f->code, y, f->code);
+        if (!f->type) continue;
+        char *field = t->sum ? fmt("data.v_%s", f->name) : f->code;
+        char *left = fmt("%s.%s", x, field), *right = fmt("%s.%s", y, field);
+        char *test;
+        if (f->second) {
+            char *first = component_eq(f->type, fmt("%s.a", left), fmt("%s.a", right));
+            char *second = component_eq(f->second, fmt("%s.b", left), fmt("%s.b", right));
+            test = fmt("(%s && %s)", first, second);
+        } else test = component_eq(f->type, left, right);
+        if (t->sum) test = fmt("(%s.tag != %s || (%s))", x, f->code, test);
+        same = fmt("%s && %s", same, test);
     }
     return (Expr){boolean, fmt("(%s%s(%s))", prefix, *op == '!' ? "!" : "", same),
                   a.effect || b.effect, NULL};
 }
 
+// Evaluate each scalar once and stop at the first failed comparison.
+static Expr comparison_chain(Expr left, char *op, Expr right) {
+    char *prefix = "";
+    char *x = save(left, &prefix);
+    char *y = save(right, &prefix);
+    char *code = fmt("(%s%s %s %s)", prefix, x, op, y);
+    bool effect = left.effect || right.effect;
+    while (same_line() && precedence(tok->text) == 3) {
+        op = take();
+        right = expression(4);
+        effect |= right.effect;
+        x = y;
+        prefix = "";
+        y = save(right, &prefix);
+        code = fmt("%s && (%s%s %s %s)", code, prefix, x, op, y);
+    }
+    return (Expr){boolean, fmt("(%s)", code), effect, NULL};
+}
+
 Expr expression(int min) {
     Expr e = unary();
     while (same_line()) {
+        if (min == 1 && eat("|>")) {
+            Binding *fn = resolve();
+            need("(");
+            e = call(value(fn->type, fn->code), false, fn->generic, &e);
+            continue;
+        }
         int p = precedence(tok->text);
         if (p < min) break;
         char *op = take();
@@ -603,21 +731,24 @@ Expr expression(int min) {
             continue;
         }
         Expr b = expression(p+1);
-        if (p == 3 && (e.type == slice(byte) || b.type == slice(byte))) {
-            e = adapt(e, slice(byte));
-            b = adapt(b, slice(byte));
+        if (p == 3 && same_line() && precedence(tok->text) == 3) {
+            e = comparison_chain(e, op, b);
+            continue;
+        }
+        if (p == 3 && (e.type->item || b.type->item)) {
+            e = adapt(e, b.type);
+            b = adapt(b, e.type);
             if (e.type != b.type || (!eq(op, "==") && !eq(op, "!=")))
-                fail(prev, "expected a byte string comparison");
+                fail(prev, "expected a slice comparison");
             char *prefix = "";
             char *x = save(e, &prefix);
             char *y = save(b, &prefix);
-            char *test = fmt("%s.len==%s.len && (!%s.len || !memcmp(%s.data,%s.data,%s.len))",
-                             x, y, x, x, y, x);
+            char *test = slice_eq(e.type, x, y);
             e = (Expr){boolean, fmt("(%s%s(%s))", prefix, *op == '!' ? "!" : "", test),
                        e.effect || b.effect, NULL};
             continue;
         }
-        if (p == 3 && e.type->record && !e.type->sum) {
+        if (p == 3 && e.type->record && (!e.type->sum || e.type->payload)) {
             e = record_comparison(e, b, op);
             continue;
         }

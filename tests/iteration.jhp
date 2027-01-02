@@ -20,5 +20,14 @@ fn main(argc: i64, argv: **u8) -> i64 {
         total += value
     }
     if total != 14 { return 3 }
+    let last = 0x7fff_ffff_ffff_ffff
+    for i in last - 1..=last {
+        if i < last - 1 { return 4 }
+        total += 1
+        if i == last { continue }
+    }
+    if total != 16 { return 5 }
+    if 0 <= step(&n) < 3 { return 6 }
+    if 5 <= step(&n) < step(&n) || n != 4 { return 7 }
     return 0
 }

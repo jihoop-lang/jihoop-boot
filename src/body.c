@@ -1,15 +1,28 @@
+#define _XOPEN_SOURCE 700
 #include "boot.h"
 
 Type *return_type;
 
 static void statement(Type *result);
-static char *cleanup;
-static int depth;
+typedef struct Cleanup Cleanup;
+struct Cleanup {
+    char *code;
+    int depth;
+    Cleanup *next;
+};
+static Cleanup *cleanup;
+static int depth, loop_depth;
 
-// The terminal editor defers a single direct, one-argument release in
-// the outer function block. Save the argument now and the result on exit.
+static void release_from(int level) {
+    for (Cleanup *c = cleanup; c && c->depth >= level; c = c->next)
+        emit("%s\n", c->code);
+}
+
+// A direct release can belong to a function or a loop iteration.
+// Save its argument now and the return value before running the release.
 static void defer_call(void) {
-    if (depth != 1 || cleanup || return_type->element) fail(prev, "unsupported defer scope");
+    if ((depth != 1 && depth != loop_depth) || return_type->element)
+        fail(prev, "unsupported defer scope");
     Binding *fn = resolve();
     if (!fn->type || fn->type->result != nothing || fn->type->callback)
         fail(prev, "expected a procedure");
@@ -21,7 +34,9 @@ static void defer_call(void) {
         fail(prev, "expected a single matching pointer argument");
     char *name = fmt("cleanup%d", ++serial);
     emit("%s %s = %s;\n", arg.type->c, name, arg.code);
-    cleanup = fmt("%s(%s);", fn->code, name);
+    Cleanup *c = NEW(Cleanup);
+    *c = (Cleanup){fmt("%s(%s);", fn->code, name), depth, cleanup};
+    cleanup = c;
 }
 
 static void result_value(Expr value) {
@@ -29,9 +44,30 @@ static void result_value(Expr value) {
     if (!cleanup) emit("return %s;\n", value.code);
     else {
         int id = ++serial;
-        emit("%s result%d = %s;\n%s\nreturn result%d;\n",
-             return_type->c, id, value.code, cleanup, id);
+        emit("%s result%d = %s;\n", return_type->c, id, value.code);
+        release_from(1);
+        emit("return result%d;\n", id);
     }
+}
+
+// The compiler uses ? on calls in the current statement. A different
+// success type can require a new wrapper around the same error value.
+Expr propagate(Expr e) {
+    if (!bodies || !return_type || !e.type->sum || !return_type->sum ||
+        e.type->record->body != return_type->record->body)
+        fail(prev, "expected matching Result or Option");
+    Binding *ok = find(e.type->fields, "Ok");
+    Binding *bad = find(e.type->fields, ok ? "Err" : "None");
+    if (!ok) ok = find(e.type->fields, "Some");
+    Binding *out = bad ? find(return_type->fields, bad->name) : NULL;
+    if (!ok || !ok->type || !out || out->type != bad->type)
+        fail(prev, "incompatible error type");
+    char *id = fmt("check%d", ++serial);
+    emit("%s %s = %s;\nif (%s.tag == %s) {\n", e.type->c, id, e.code, id, bad->code);
+    char *error = bad->type ? fmt(",.data.v_%s=%s.data.v_%s", bad->name, id, bad->name) : "";
+    result_value((Expr){return_type, fmt("((%s){.tag=%s%s})", return_type->c, out->code, error), false, NULL});
+    emit("}\n");
+    return (Expr){ok->type, fmt("%s.data.v_%s", id, ok->name), false, NULL};
 }
 
 static void block(Type *result) {
@@ -45,12 +81,18 @@ static void block(Type *result) {
         if (!eat(";") && !eq(tok->text, "}") && same_line())
             fail(tok, "unexpected token %s after statement", tok->text);
     }
-    if (--depth == 0 && cleanup) {
-        if (result == nothing) emit("%s\n", cleanup);
-        cleanup = NULL;
-    }
+    if (result == nothing) release_from(depth);
+    while (cleanup && cleanup->depth == depth) cleanup = cleanup->next;
+    depth--;
     emit("}\n");
     locals = scope;
+}
+
+static void loop_block(void) {
+    int outer = loop_depth;
+    loop_depth = depth + 1;
+    block(nothing);
+    loop_depth = outer;
 }
 
 // A final if/else or match can return the value of the chosen arm.
@@ -64,15 +106,85 @@ Token *after_block(Token *open) {
     fail(open, "unclosed block");
 }
 
-static void branch(Type *result) {
-    Expr condition = expression(1);
-    if (result != nothing) {
-        Token *end = after_block(tok);
-        if (!eq(end->text, "else") || !eq(end->next->text, "{") ||
-            !eq(after_block(end->next)->text, "}")) result = nothing;
+typedef struct {
+    char *name, *first, *second;
+    Binding *variant;
+} Pattern;
+
+// Parse the pattern before binding any names. The initializer to the
+// right of "if let" can refer to locals that the pattern will shadow.
+static Pattern pattern(void) {
+    Pattern p = {0};
+    if (tok->next && eq(tok->next->text, ".")) {
+        p.variant = resolve();
+        if (!p.variant->variant) fail(prev, "expected a constructor pattern");
+    } else {
+        p.name = identifier();
+        p.variant = find(mod->names, p.name);
+        if (p.variant && !p.variant->variant) p.variant = NULL;
     }
-    emit("if ((_Bool)(%s))\n", condition.code);
+    if (p.variant) p.name = p.variant->variant;
+    if (eat("(")) {
+        p.first = identifier();
+        if (eat(",")) p.second = identifier();
+        need(")");
+    }
+    return p;
+}
+
+static char *bind_pattern(Pattern p, Type *sum, char *id) {
+    if (!sum->sum || (p.variant && p.variant->type->record->body != sum->record->body))
+        fail(prev, "invalid constructor pattern");
+    Binding *tag = find(sum->fields, p.name);
+    if (!tag) fail(prev, "unknown case");
+    if ((p.first == NULL) != (tag->type == NULL) || (p.second == NULL) != (tag->second == NULL))
+        fail(prev, "invalid pattern arity");
+    char *field = fmt("%s.data.v_%s", id, p.name);
+    if (p.first && !eq(p.first, "_"))
+        bind(&locals, p.first, tag->type, p.second ? fmt("%s.a", field) : field);
+    if (p.second && !eq(p.second, "_"))
+        bind(&locals, p.second, tag->second, fmt("%s.b", field));
+    return fmt("%s%s == %s", id, sum->payload ? ".tag" : "", tag->code);
+}
+
+static Expr condition(void) {
+    if (!eat("let")) return expression(1);
+    Pattern p = pattern();
+    need("=");
+    Expr e = expression(1);
+    char *id = fmt("test%d", ++serial);
+    emit("%s %s = %s;\n", e.type->c, id, e.code);
+    return (Expr){boolean, bind_pattern(p, e.type, id), false, NULL};
+}
+
+static bool tail_branch(Token *open) {
+    Token *end = after_block(open);
+    while (eq(end->text, "else") && eq(end->next->text, "if")) {
+        Token *arm = end->next;
+        while (arm->next && !eq(arm->text, "{")) arm = arm->next;
+        end = after_block(arm);
+    }
+    return eq(end->text, "else") && eq(end->next->text, "{") &&
+           eq(after_block(end->next)->text, "}");
+}
+
+static void branch(Type *result) {
+    int which = type_branch();
+    if (which != -1) {
+        if (which) block(result);
+        else skip_block();
+        if (eat("else")) {
+            if (which) skip_block();
+            else block(result);
+        }
+        return;
+    }
+    Binding *scope = locals;
+    Expr test = condition();
+    if (result != nothing && !tail_branch(tok)) result = nothing;
+    emit("if ((_Bool)(%s))\n", test.code);
     block(result);
+    locals = scope;
     if (eat("else")) {
         emit("else {\n");
         if (eat("if")) branch(result);
@@ -81,47 +193,58 @@ static void branch(Type *result) {
     }
 }
 
-static void match(Type *result) {
+// The selected branch of a generic initializer may reject null input
+// before producing the value used by the rest of the function.
+Expr type_arm(void) {
+    need("{");
+    if (eq(tok->text, "if")) {
+        Token *p = tok;
+        while (p->next && !eq(p->text, "{")) p = p->next;
+        if (p->next && eq(p->next->text, "return") && !eq(after_block(p)->text, "else")) {
+            take();
+            branch(nothing);
+        }
+    }
     Expr e = expression(1);
+    need("}");
+    return e;
+}
+
+static Type *match(Type *result, char *dest) {
+    Expr e = expression(1);
+    Type *inferred = NULL;
     if (!e.type->sum) fail(prev, "expected tag");
     char *id = fmt("match%d", ++serial);
-    if (e.type->payload) {
-        emit("%s %s = %s;\n", e.type->c, id, e.code);
-        emit("switch (%s.tag) {\n", id);
-    } else emit("switch (%s) {\n", e.code);
+    // A source break inside a match belongs to the enclosing loop. A
+    // C switch would consume it, so use a chain of mutually exclusive arms.
+    emit("%s %s = %s;\n", e.type->c, id, e.code);
     if (result != nothing && !eq(after_block(tok)->text, "}")) result = nothing;
     need("{");
+    bool first = true, wildcard = false;
     while (!eat("}")) {
         Binding *scope = locals;
-        if (eat("_")) emit("default: {\n");
-        else {
-            char *name;
-            if (tok->next && eq(tok->next->text, ".")) {
-                Binding *tag = resolve();
-                if (!tag->variant || tag->type->record->body != e.type->record->body)
-                    fail(prev, "invalid qualified case");
-                name = tag->name;
-            } else name = identifier();
-            Binding *tag = find(e.type->fields, name);
-            if (!tag) fail(prev, "unknown case");
-            emit("case %s: {\n", tag->code);
-            if (tag->type) {
-                need("(");
-                if (!eat("_")) bind(&locals, identifier(), tag->type, fmt("%s.data.v_%s", id, name));
-                need(")");
-            }
-        }
+        if (wildcard) fail(tok, "unexpected arm after wildcard");
+        if (!first) emit("else ");
+        first = false;
+        wildcard = eat("_");
+        if (!wildcard) emit("if (%s) ", bind_pattern(pattern(), e.type, id));
+        emit("{\n");
         need("=>");
-        if (eq(tok->text, "{")) block(result);
-        else if (eat("match")) match(result);
+        if (dest && !(eq(tok->text, "{") && eq(tok->next->text, "return"))) {
+            Expr v = eq(tok->text, "{") ? expression_block() : expression(1);
+            if (!inferred || inferred == nil) inferred = v.type;
+            v = adapt(v, inferred);
+            emit("%s = %s;\n", dest, v.code);
+        } else if (eq(tok->text, "{")) block(result);
+        else if (eat("match")) match(result, NULL);
         else if (result == nothing || eq(tok->text, "return")) statement(nothing);
         else result_value(expression(1));
-        emit("break; }\n");
+        emit("}\n");
         locals = scope;
         eat(",");
     }
-    emit("}\n");
     if (result != nothing) emit("abort();\n");
+    return inferred;
 }
 
 // Bare strings in a for-in list are counted bytes. Ordinary local
@@ -129,15 +252,16 @@ static void match(Type *result) {
 static Type *array_literal(char *id, bool text) {
     Type *array = NEW(Type);
     char *items = "";
+    int count = 0;
     do {
         Expr item = expression(1);
-        if (item.effect) fail(prev, "effectful array literal");
         if (text) item = adapt(item, slice(byte));
         if (!array->element) array->element = item.type;
-        items = fmt("%s%s,", items, item.code);
-    } while (eat(","));
+        // C does not specify the evaluation order of initializer expressions.
+        items = fmt("%s%s[%d] = %s;\n", items, id, count++, item.code);
+    } while (eat(",") && !eq(tok->text, "]"));
     need("]");
-    emit("%s %s[] = {%s};\n", array->element->c, id, items);
+    emit("%s %s[%d];\n%s", array->element->c, id, count, items);
     return array;
 }
 
@@ -147,9 +271,23 @@ static void local(void) {
     Type *t = eat(":") ? parse_type() : NULL;
     need("=");
     char *id = fmt("v%d_%s", ++serial, name);
-    if (eat("[")) t = array_literal(id, false);
+    if (eat("match")) {
+        // Delay the switch until its value arms have supplied the local type.
+        FILE *outer = bodies;
+        char *code;
+        size_t size;
+        bodies = open_memstream(&code, &size);
+        if (!bodies) { perror("open_memstream"); exit(1); }
+        Type *found = match(nothing, id);
+        if (!t) t = found;
+        if (!t || !t->c || t == nothing) fail(prev, "expected a value arm");
+        if (ferror(bodies) || fclose(bodies)) fail(prev, "cannot translate match");
+        bodies = outer;
+        emit("%s %s;\n%s", t->c, id, code);
+        free(code);
+    } else if (eat("[")) t = array_literal(id, false);
     else {
-        Expr e = adapt(expression(1), t);
+        Expr e = typed_expression(t);
         // An inferred constant string can supply either a byte pointer
         // or counted text. Save the chosen branch once, including its size.
         if (immutable && !t && e.text) {
@@ -159,6 +297,7 @@ static void local(void) {
             return;
         }
         if (!t) t = e.type;
+        if (!t->c && t->result) t = callback_type(t, false);
         if (!t->c || t == nothing) fail(prev, "unsupported local type");
         // zeroed([N]T) supplies a C initializer. Other array values
         // need a full copy, even when the source is a record field.
@@ -169,7 +308,7 @@ static void local(void) {
     bind(&locals, name, t, id);
 }
 
-// Capture the half-open range once, left to right. A C for loop also
+// Capture the range once, left to right. A C for loop also
 // advances the counter on continue and keeps it local to this block.
 static void for_loop(void) {
     Binding *scope = locals;
@@ -185,14 +324,33 @@ static void for_loop(void) {
     } else first = expression(1);
     bool range = eat("..");
     if (range) {
+        bool inclusive = eat("=");
         if (index) fail(prev, "expected a slice or array");
         if (first.type != word) fail(prev, "expected i64 range start");
         emit("int64_t i%d = %s;\n", id, first.code);
         Expr stop = expression(1);
         if (stop.type != word) fail(prev, "expected i64 range end");
         emit("int64_t end%d = %s;\n", id, stop.code);
-        emit("for (; i%d < end%d; ++i%d)\n", id, id, id);
+        if (inclusive) {
+            // Stop before incrementing INT64_MAX, including on continue.
+            emit("for (int more = i%d <= end%d; more; more = i%d < end%d, i%d += more)\n",
+                 id, id, id, id, id);
+        } else emit("for (; i%d < end%d; ++i%d)\n", id, id, id);
         bind(&locals, name, word, fmt("i%d", id));
+    } else if (first.type->record) {
+        Binding *next = find(first.type->record->module->names, "next");
+        if (!next || !next->type || !next->type->result || !next->type->params || next->type->params->next ||
+            next->type->params->type != pointer(first.type)) fail(prev, "expected an iterator");
+        Type *option = next->type->result;
+        Binding *some = find(option->fields, "Some");
+        if (!option->sum || !some || !some->type || some->second || !find(option->fields, "None"))
+            fail(prev, "expected next to return Option");
+        emit("%s cursor%d = %s;\n", first.type->c, id, first.code);
+        emit("for (int64_t i%d = 0; ; i%d++) {\n", id, id);
+        emit("%s item%d = %s(&cursor%d);\n", option->c, id, next->code, id);
+        emit("if (item%d.tag != %s) break;\n", id, some->code);
+        if (index) bind(&locals, index, word, fmt("i%d", id));
+        bind(&locals, name, some->type, fmt("item%d.data.v_Some", id));
     } else {
         Type *item = first.type->element;
         if (first.type->item) {
@@ -202,6 +360,11 @@ static void for_loop(void) {
             emit("int64_t end%d = view%d.len;\n", id, id);
         } else {
             if (!item || item->element) fail(prev, "expected a range, slice or fixed array");
+            if (first.effect) {
+                // A returned wrapper's array only lives through this expression.
+                emit("%s array%d;\nmemcpy(array%d,%s,sizeof(array%d));\n", first.type->c, id, id, first.code, id);
+                first.code = fmt("array%d", id);
+            }
             emit("%s *items%d = %s;\n", item->c, id, first.code);
             emit("int64_t end%d = BOOT_LENGTH(%s);\n", id, first.code);
         }
@@ -210,7 +373,7 @@ static void for_loop(void) {
         if (index) bind(&locals, index, word, fmt("i%d", id));
         bind(&locals, name, item, fmt("item%d", id));
     }
-    block(nothing);
+    loop_block();
     if (!range) emit("}\n");
     emit("}\n");
     locals = scope;
@@ -218,10 +381,10 @@ static void for_loop(void) {
 
 // A named array result copies every element. A final array literal
 // evaluates once in source order and can initialize the wrapper directly.
-static void array_result(void) {
+static void array_result(Expr *tail) {
     char *id = fmt("result%d", ++serial);
     emit("Result_%s %s;\n", return_type->c, id);
-    if (eat("[")) {
+    if (!tail && eat("[")) {
         int count = 0;
         while (!eat("]")) {
             Expr item = expression(1);
@@ -230,7 +393,7 @@ static void array_result(void) {
         }
         emit("_Static_assert(BOOT_LENGTH(%s.items)==%d, \"array result length\");\n", id, count);
     } else {
-        Expr arr = expression(1);
+        Expr arr = tail ? *tail : expression(1);
         if (arr.type->element != return_type->element || eq(arr.code, "{0}"))
             fail(prev, "expected a named array result");
         emit("_Static_assert(sizeof(%s)==sizeof(%s.items), \"array result size\");\n",
@@ -244,21 +407,27 @@ static void statement(Type *result) {
     if (eat("var") || eat("let")) local();
     else if (eat("defer")) defer_call();
     else if (eat("if")) branch(result);
-    else if (eat("match")) match(result);
+    else if (eat("match")) match(result, NULL);
     else if (eat("for")) for_loop();
     else if (eat("while")) {
         emit("for (;;) {\n");
-        Expr condition = expression(1);
-        emit("if (!(%s)) break;\n", condition.code);
-        block(nothing);
+        Binding *scope = locals;
+        Expr test = condition();
+        emit("if (!(%s)) break;\n", test.code);
+        loop_block();
+        locals = scope;
         emit("}\n");
-    } else if (eat("break") || eat("continue")) emit("%s;\n", prev->text);
-    else if (eat("return")) {
-        if (!same_line() || eq(tok->text, "}") || eq(tok->text, ";"))
-            emit("%s return;\n", cleanup ? cleanup : "");
-        else if (return_type->element) array_result();
+    } else if (eat("break") || eat("continue")) {
+        if (!loop_depth) fail(prev, "expected an enclosing loop");
+        release_from(loop_depth);
+        emit("%s;\n", prev->text);
+    } else if (eat("return")) {
+        if (!same_line() || eq(tok->text, "}") || eq(tok->text, ";")) {
+            release_from(1);
+            emit("return;\n");
+        } else if (return_type->element) array_result(NULL);
         else result_value(expression(1));
-    } else if (result->element && eq(tok->text, "[")) array_result();
+    } else if (result->element && eq(tok->text, "[")) array_result(NULL);
     else {
         Expr lhs = expression(1);
         if (same_line() && (eat("=") || eat("+=") || eat("-=") || eat("*="))) {
@@ -275,7 +444,7 @@ static void statement(Type *result) {
             }
             emit("%s *%s = &(%s);\n", lhs.type->c, dst, lhs.code);
             if (*op != '=') emit("%s old_%s = *%s;\n", lhs.type->c, dst, dst);
-            Expr rhs = adapt(expression(1), lhs.type);
+            Expr rhs = typed_expression(lhs.type);
             if (*op == '=') emit("*%s = %s;\n", dst, rhs.code);
             else emit("*%s = (%s)(%sold_%s %c (%s));\n", dst, lhs.type->c,
                         lhs.type->base ? "" : "(uint64_t)", dst, *op, rhs.code);
@@ -283,6 +452,7 @@ static void statement(Type *result) {
             // A final call such as fatal() cannot return in a well-typed
             // value body. The C declaration alone has no such information.
             if (lhs.type == nothing) emit("%s; abort();\n", lhs.code);
+            else if (result->element) array_result(&lhs);
             else result_value(lhs);
         }
         else emit("%s;\n", lhs.code);

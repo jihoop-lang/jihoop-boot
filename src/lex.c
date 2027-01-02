@@ -102,7 +102,7 @@ Token *tokens(char *path, unsigned char *p, int line) {
             int c = *p++;
             if ((*p == '=' && strchr("=<>!+-*", c)) ||
                 (*p == c && strchr("<>&|.", c)) ||
-                (*p == '>' && (c == '=' || c == '-'))) p++;
+                (*p == '>' && (c == '=' || c == '-' || c == '|'))) p++;
         }
         last->text = fmt("%.*s", (int)(p-start), (char *)start);
     }
